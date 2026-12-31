@@ -10,6 +10,28 @@ export type NavSection =
 
 export type ThemeMode = 'dark' | 'light';
 
+export type AccountKind = 'local' | 'cloud';
+
+export const DEFAULT_ACCOUNT_ID = 'local_default';
+
+export const ACCOUNT_COLORS = [
+  '#256348', // forest green
+  '#2563eb', // cobalt blue
+  '#7c3aed', // violet
+  '#b45309', // amber
+  '#be123c', // crimson
+  '#0f766e', // teal
+] as const;
+
+export interface TrackerAccount {
+  id: string;
+  name: string;
+  email?: string;
+  kind: AccountKind;
+  color: string;
+  createdAt: string;
+}
+
 export type CoreDailyHabitId =
   | 'read-book'
   | 'daily-record'

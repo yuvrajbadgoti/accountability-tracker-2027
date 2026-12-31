@@ -670,3 +670,60 @@ export function buildCsvExport(snapshot: TrackerDatabaseSnapshot): string {
 
   return rows.join('\n');
 }
+
+export function getAccountInitials(name: string): string {
+  const cleaned = name.trim();
+  if (!cleaned) return 'P';
+  const parts = cleaned.split(/\s+/).filter(Boolean);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+export function validateAccountName(
+  raw: string,
+  existingNames: readonly string[],
+  excludeName?: string,
+): { valid: boolean; name: string; error?: string } {
+  const name = raw.trim().replace(/\s+/g, ' ');
+  if (!name) return { valid: false, name: '', error: 'Please enter a name for this account.' };
+  if (name.length > 40) {
+    return { valid: false, name, error: 'Account name must be 40 characters or fewer.' };
+  }
+  const normalized = name.toLowerCase();
+  const excluded = excludeName?.trim().replace(/\s+/g, ' ').toLowerCase();
+  const duplicate = existingNames.some((n) => {
+    const k = n.trim().replace(/\s+/g, ' ').toLowerCase();
+    return k === normalized && k !== excluded;
+  });
+  if (duplicate) {
+    return { valid: false, name, error: 'An account with this name already exists.' };
+  }
+  return { valid: true, name };
+}
+
+export function sanitizeTimeString(raw: string, fallback = '09:00'): string {
+  return /^\d{2}:\d{2}$/.test(raw) ? raw : fallback;
+}
+
+export function sanitizeRemindersForCloud(
+  reminders: TrackerDatabaseSnapshot['settings']['reminders'],
+): TrackerDatabaseSnapshot['settings']['reminders'] {
+  return {
+    daily: {
+      enabled: Boolean(reminders.daily?.enabled),
+      time: sanitizeTimeString(reminders.daily?.time ?? '09:00', '09:00'),
+      message: String(reminders.daily?.message ?? '').slice(0, 240),
+    },
+    sunday: {
+      enabled: Boolean(reminders.sunday?.enabled),
+      time: sanitizeTimeString(reminders.sunday?.time ?? '10:00', '10:00'),
+      message: String(reminders.sunday?.message ?? '').slice(0, 240),
+    },
+    evening: {
+      enabled: Boolean(reminders.evening?.enabled),
+      time: sanitizeTimeString(reminders.evening?.time ?? '21:00', '21:00'),
+      message: String(reminders.evening?.message ?? '').slice(0, 240),
+    },
+  };
+}
+

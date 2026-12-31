@@ -29,6 +29,10 @@
           "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
           "maxLength": 10
         },
+        "reminders": {
+          "type": "object",
+          "description": "Map of daily, sunday, and evening reminder configs."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -38,11 +42,57 @@
           "format": "date-time"
         }
       },
-      "required": ["ownerId", "displayName", "theme", "activeDateKey", "createdAt", "updatedAt"]
+      "required": ["ownerId", "displayName", "theme", "activeDateKey", "reminders", "createdAt", "updatedAt"]
+    },
+    "CustomHabit": {
+      "title": "CustomHabit",
+      "description": "User-created custom daily habit.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "createdAtKey": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "archived": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "id", "label", "category", "createdAtKey", "archived", "createdAt", "updatedAt"]
     },
     "DailyLog": {
       "title": "DailyLog",
-      "description": "One calendar day of everyday routine commitments and notes.",
+      "description": "One calendar day of everyday routine commitments, notes, and manual LinkedIn counter.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -58,39 +108,19 @@
         },
         "completedIds": {
           "type": "array",
-          "description": "Subset of the 6 daily commitment IDs."
+          "description": "Completed habit IDs (up to 50 items)."
         },
-        "completedCount": {
+        "totalTasks": {
           "type": "number",
-          "description": "Integer between 0 and 6 matching completedIds length."
+          "description": "Total active habits for this date (6..50)."
         },
-        "linkedinCount": {
+        "linkedinMessages": {
           "type": "number",
-          "description": "Integer between 0 and 5 for daily LinkedIn messages sent."
+          "description": "Manual LinkedIn message count (0..50)."
         },
-        "readBookNote": {
-          "type": "string",
-          "maxLength": 500
-        },
-        "recordNote": {
-          "type": "string",
-          "maxLength": 500
-        },
-        "photoNote": {
-          "type": "string",
-          "maxLength": 500
-        },
-        "ctfSolveNote": {
-          "type": "string",
-          "maxLength": 500
-        },
-        "ctfWriteupNote": {
-          "type": "string",
-          "maxLength": 500
-        },
-        "linkedinNote": {
-          "type": "string",
-          "maxLength": 500
+        "notes": {
+          "type": "object",
+          "description": "Map of habitId to note string (up to 50 keys)."
         },
         "createdAt": {
           "type": "string",
@@ -105,21 +135,16 @@
         "ownerId",
         "dateKey",
         "completedIds",
-        "completedCount",
-        "linkedinCount",
-        "readBookNote",
-        "recordNote",
-        "photoNote",
-        "ctfSolveNote",
-        "ctfWriteupNote",
-        "linkedinNote",
+        "totalTasks",
+        "linkedinMessages",
+        "notes",
         "createdAt",
         "updatedAt"
       ]
     },
     "SundayLog": {
       "title": "SundayLog",
-      "description": "One Sunday review of content creation, research and learning, and building commitments.",
+      "description": "One Sunday review of content creation, research and learning, and project development commitments.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -137,25 +162,21 @@
           "type": "array",
           "description": "Subset of the 9 Sunday commitment IDs."
         },
-        "completedCount": {
-          "type": "number",
-          "description": "Integer between 0 and 9 matching completedIds length."
-        },
         "contentNote": {
           "type": "string",
-          "maxLength": 800
+          "maxLength": 2000
         },
         "researchNote": {
           "type": "string",
-          "maxLength": 800
+          "maxLength": 2000
         },
-        "buildingNote": {
+        "developmentNote": {
           "type": "string",
-          "maxLength": 800
+          "maxLength": 2000
         },
-        "deepDiveTopic": {
+        "deepDiveTopicId": {
           "type": "string",
-          "maxLength": 140
+          "maxLength": 128
         },
         "createdAt": {
           "type": "string",
@@ -170,18 +191,17 @@
         "ownerId",
         "weekKey",
         "completedIds",
-        "completedCount",
         "contentNote",
         "researchNote",
-        "buildingNote",
-        "deepDiveTopic",
+        "developmentNote",
+        "deepDiveTopicId",
         "createdAt",
         "updatedAt"
       ]
     },
     "ResearchTopic": {
       "title": "ResearchTopic",
-      "description": "An unfamiliar or unheard topic captured during Sunday research and learning.",
+      "description": "Unfamiliar or unexplored topic in the user's backlog.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -190,18 +210,35 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
         "title": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 140
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "links": {
+          "type": "array",
+          "description": "Validated http/https links (up to 10)."
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["high", "medium", "low"]
         },
         "status": {
           "type": "string",
-          "enum": ["collected", "learning", "exploring"]
+          "enum": ["pending", "learning", "completed"]
         },
-        "notes": {
-          "type": "string",
-          "maxLength": 600
+        "isDeepDive": {
+          "type": "boolean"
         },
         "weekKey": {
           "type": "string",
@@ -217,17 +254,76 @@
           "format": "date-time"
         }
       },
-      "required": ["ownerId", "title", "status", "notes", "weekKey", "createdAt", "updatedAt"]
+      "required": [
+        "ownerId",
+        "id",
+        "title",
+        "description",
+        "links",
+        "priority",
+        "status",
+        "isDeepDive",
+        "weekKey",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "JournalEntry": {
+      "title": "JournalEntry",
+      "description": "Daily reflection journal entry with four structured prompts.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dateKey": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "learned": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "built": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "accomplished": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "improve": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "dateKey", "learned", "built", "accomplished", "improve", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Private owner-only user profile containing preferences and optional email."
+      "description": "Private owner-only user profile containing preferences, reminders, and optional email."
+    },
+    "/users/{userId}/customHabits/{habitId}": {
+      "schema": { "$ref": "#/entities/CustomHabit" },
+      "description": "Custom daily habits created by the user."
     },
     "/users/{userId}/dailyLogs/{dateKey}": {
       "schema": { "$ref": "#/entities/DailyLog" },
-      "description": "Per-day checklist state and notes keyed by YYYY-MM-DD."
+      "description": "Per-day checklist state, notes, and LinkedIn counter keyed by YYYY-MM-DD."
     },
     "/users/{userId}/sundayLogs/{weekKey}": {
       "schema": { "$ref": "#/entities/SundayLog" },
@@ -235,7 +331,11 @@
     },
     "/users/{userId}/topics/{topicId}": {
       "schema": { "$ref": "#/entities/ResearchTopic" },
-      "description": "User's queue of unfamiliar topics collected during Sunday research."
+      "description": "User's topic backlog for research and deeper exploration."
+    },
+    "/users/{userId}/journals/{dateKey}": {
+      "schema": { "$ref": "#/entities/JournalEntry" },
+      "description": "Daily journal reflections keyed by YYYY-MM-DD."
     }
   }
 }

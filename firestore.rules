@@ -43,14 +43,36 @@ service cloud.firestore {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
+    function isValidTimeStr(val) {
+      return val is string && val.size() == 5 && val.matches('^\\d{2}:\\d{2}$');
+    }
+
+    function isValidReminderConfig(cfg) {
+      return cfg is map
+        && cfg.keys().hasAll(['enabled', 'time', 'message'])
+        && cfg.keys().hasOnly(['enabled', 'time', 'message'])
+        && cfg.enabled is bool
+        && isValidTimeStr(cfg.time)
+        && isValidStringLen(cfg.message, 0, 240);
+    }
+
+    function isValidRemindersMap(reminders) {
+      return reminders is map
+        && reminders.keys().hasAll(['daily', 'sunday', 'evening'])
+        && reminders.keys().hasOnly(['daily', 'sunday', 'evening'])
+        && isValidReminderConfig(reminders.daily)
+        && isValidReminderConfig(reminders.sunday)
+        && isValidReminderConfig(reminders.evening);
+    }
+
     function hasValidParentUser(userId) {
       return exists(/databases/$(database)/documents/users/$(userId));
     }
 
     // --- Validation Blueprints ---
     function isValidUserProfile(data, userId) {
-      return data.keys().hasAll(['ownerId', 'displayName', 'theme', 'activeDateKey', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'displayName', 'email', 'theme', 'activeDateKey', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['ownerId', 'displayName', 'theme', 'activeDateKey', 'reminders', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'displayName', 'email', 'theme', 'activeDateKey', 'reminders', 'createdAt', 'updatedAt'])
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
         && data.ownerId == userId
@@ -58,19 +80,34 @@ service cloud.firestore {
         && (!('email' in data) || isValidStringLen(data.email, 3, 120))
         && data.theme in ['light', 'dark']
         && isValidDateKey(data.activeDateKey)
+        && isValidRemindersMap(data.reminders)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomHabit(data, userId, habitId) {
+      return data.keys().hasAll(['ownerId', 'id', 'label', 'category', 'createdAtKey', 'archived', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'id', 'label', 'category', 'createdAtKey', 'archived', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.id)
+        && data.id == habitId
+        && isValidStringLen(data.label, 1, 140)
+        && isValidStringLen(data.category, 1, 40)
+        && isValidDateKey(data.createdAtKey)
+        && data.archived is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function isValidDailyLog(data, userId, dateKey) {
       return data.keys().hasAll([
-          'ownerId', 'dateKey', 'completedIds', 'completedCount', 'linkedinCount',
-          'readBookNote', 'recordNote', 'photoNote', 'ctfSolveNote', 'ctfWriteupNote', 'linkedinNote',
+          'ownerId', 'dateKey', 'completedIds', 'totalTasks', 'linkedinMessages', 'notes',
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'dateKey', 'completedIds', 'completedCount', 'linkedinCount',
-          'readBookNote', 'recordNote', 'photoNote', 'ctfSolveNote', 'ctfWriteupNote', 'linkedinNote',
+          'ownerId', 'dateKey', 'completedIds', 'totalTasks', 'linkedinMessages', 'notes',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
@@ -79,32 +116,29 @@ service cloud.firestore {
         && isValidDateKey(data.dateKey)
         && data.dateKey == dateKey
         && data.completedIds is list
-        && data.completedIds.size() <= 6
-        && data.completedIds.hasOnly(['read-book', 'daily-record', 'take-photo', 'solve-ctf', 'write-ctf', 'linkedin-messages'])
-        && data.completedCount is int
-        && data.completedCount == data.completedIds.size()
-        && data.linkedinCount is int
-        && data.linkedinCount >= 0
-        && data.linkedinCount <= 5
-        && isValidStringLen(data.readBookNote, 0, 500)
-        && isValidStringLen(data.recordNote, 0, 500)
-        && isValidStringLen(data.photoNote, 0, 500)
-        && isValidStringLen(data.ctfSolveNote, 0, 500)
-        && isValidStringLen(data.ctfWriteupNote, 0, 500)
-        && isValidStringLen(data.linkedinNote, 0, 500)
+        && data.completedIds.size() <= 50
+        && (data.completedIds.size() == 0 || (data.completedIds[0] is string && data.completedIds[0].size() <= 128))
+        && data.totalTasks is int
+        && data.totalTasks >= 6
+        && data.totalTasks <= 50
+        && data.linkedinMessages is int
+        && data.linkedinMessages >= 0
+        && data.linkedinMessages <= 50
+        && data.notes is map
+        && data.notes.size() <= 50
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function isValidSundayLog(data, userId, weekKey) {
       return data.keys().hasAll([
-          'ownerId', 'weekKey', 'completedIds', 'completedCount',
-          'contentNote', 'researchNote', 'buildingNote', 'deepDiveTopic',
+          'ownerId', 'weekKey', 'completedIds',
+          'contentNote', 'researchNote', 'developmentNote', 'deepDiveTopicId',
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'weekKey', 'completedIds', 'completedCount',
-          'contentNote', 'researchNote', 'buildingNote', 'deepDiveTopic',
+          'ownerId', 'weekKey', 'completedIds',
+          'contentNote', 'researchNote', 'developmentNote', 'deepDiveTopicId',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
@@ -119,26 +153,53 @@ service cloud.firestore {
           'write-topics', 'start-learning', 'select-deep-topic',
           'work-github', 'push-code', 'doc-progress'
         ])
-        && data.completedCount is int
-        && data.completedCount == data.completedIds.size()
-        && isValidStringLen(data.contentNote, 0, 800)
-        && isValidStringLen(data.researchNote, 0, 800)
-        && isValidStringLen(data.buildingNote, 0, 800)
-        && isValidStringLen(data.deepDiveTopic, 0, 140)
+        && isValidStringLen(data.contentNote, 0, 2000)
+        && isValidStringLen(data.researchNote, 0, 2000)
+        && isValidStringLen(data.developmentNote, 0, 2000)
+        && isValidStringLen(data.deepDiveTopicId, 0, 128)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
-    function isValidResearchTopic(data, userId) {
-      return data.keys().hasAll(['ownerId', 'title', 'status', 'notes', 'weekKey', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'title', 'status', 'notes', 'weekKey', 'createdAt', 'updatedAt'])
+    function isValidResearchTopic(data, userId, topicId) {
+      return data.keys().hasAll([
+          'ownerId', 'id', 'title', 'description', 'links', 'priority', 'status', 'isDeepDive', 'weekKey',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'id', 'title', 'description', 'links', 'priority', 'status', 'isDeepDive', 'weekKey',
+          'createdAt', 'updatedAt'
+        ])
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
         && data.ownerId == userId
-        && isValidStringLen(data.title, 1, 140)
-        && data.status in ['collected', 'learning', 'exploring']
-        && isValidStringLen(data.notes, 0, 600)
+        && isValidId(data.id)
+        && data.id == topicId
+        && isValidStringLen(data.title, 1, 160)
+        && isValidStringLen(data.description, 0, 1000)
+        && data.links is list
+        && data.links.size() <= 10
+        && (data.links.size() == 0 || (data.links[0] is string && data.links[0].size() <= 500))
+        && data.priority in ['high', 'medium', 'low']
+        && data.status in ['pending', 'learning', 'completed']
+        && data.isDeepDive is bool
         && isValidDateKey(data.weekKey)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJournalEntry(data, userId, dateKey) {
+      return data.keys().hasAll(['ownerId', 'dateKey', 'learned', 'built', 'accomplished', 'improve', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'dateKey', 'learned', 'built', 'accomplished', 'improve', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidDateKey(data.dateKey)
+        && data.dateKey == dateKey
+        && isValidStringLen(data.learned, 0, 3000)
+        && isValidStringLen(data.built, 0, 3000)
+        && isValidStringLen(data.accomplished, 0, 3000)
+        && isValidStringLen(data.improve, 0, 3000)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -162,19 +223,47 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action: Update theme preference
+          // Action: Update theme, active date, reminders, or display profile
           incoming().diff(existing()).affectedKeys().hasOnly(['theme', 'updatedAt'])
-          // Action: Advance or set active date
           || incoming().diff(existing()).affectedKeys().hasOnly(['activeDateKey', 'updatedAt'])
-          // Action: Sync profile display details
+          || incoming().diff(existing()).affectedKeys().hasOnly(['reminders', 'updatedAt'])
           || incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt'])
-          // Action: Update theme and active date together
-          || incoming().diff(existing()).affectedKeys().hasOnly(['theme', 'activeDateKey', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['theme', 'activeDateKey', 'reminders', 'displayName', 'email', 'updatedAt'])
         );
 
       allow delete: if false;
 
-      // Subcollection: Daily commitment logs keyed by YYYY-MM-DD
+      match /customHabits/{habitId} {
+        allow get: if isValidId(userId) && isValidId(habitId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(habitId)
+          && isValidCustomHabit(incoming(), userId, habitId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasValidParentUser(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(habitId)
+          && isValidCustomHabit(incoming(), userId, habitId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['archived', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['label', 'category', 'archived', 'updatedAt'])
+          );
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(habitId)
+          && existing().ownerId == request.auth.uid;
+      }
+
       match /dailyLogs/{dateKey} {
         allow get: if isValidId(userId) && isValidDateKey(dateKey) && isOwner(userId);
         allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
@@ -196,20 +285,10 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && (
-            // Action: Toggle completion / update LinkedIn count
-            incoming().diff(existing()).affectedKeys().hasOnly(['completedIds', 'completedCount', 'linkedinCount', 'updatedAt'])
-            // Action: Toggle completion only
-            || incoming().diff(existing()).affectedKeys().hasOnly(['completedIds', 'completedCount', 'updatedAt'])
-            // Action: Update task notes
-            || incoming().diff(existing()).affectedKeys().hasOnly([
-              'readBookNote', 'recordNote', 'photoNote', 'ctfSolveNote', 'ctfWriteupNote', 'linkedinNote', 'updatedAt'
-            ])
-            // Action: Reset day log
-            || incoming().diff(existing()).affectedKeys().hasOnly([
-              'completedIds', 'completedCount', 'linkedinCount',
-              'readBookNote', 'recordNote', 'photoNote', 'ctfSolveNote', 'ctfWriteupNote', 'linkedinNote',
-              'updatedAt'
-            ])
+            incoming().diff(existing()).affectedKeys().hasOnly(['completedIds', 'totalTasks', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['linkedinMessages', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'totalTasks', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['completedIds', 'totalTasks', 'linkedinMessages', 'notes', 'updatedAt'])
           );
 
         allow delete: if isVerifiedOwner(userId)
@@ -218,7 +297,6 @@ service cloud.firestore {
           && existing().ownerId == request.auth.uid;
       }
 
-      // Subcollection: Sunday commitment logs keyed by Sunday YYYY-MM-DD
       match /sundayLogs/{weekKey} {
         allow get: if isValidId(userId) && isValidDateKey(weekKey) && isOwner(userId);
         allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
@@ -240,14 +318,9 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && (
-            // Action: Toggle Sunday commitment
-            incoming().diff(existing()).affectedKeys().hasOnly(['completedIds', 'completedCount', 'updatedAt'])
-            // Action: Update Sunday notes or deep-dive topic
-            || incoming().diff(existing()).affectedKeys().hasOnly(['contentNote', 'researchNote', 'buildingNote', 'deepDiveTopic', 'updatedAt'])
-            // Action: Reset Sunday checklist
-            || incoming().diff(existing()).affectedKeys().hasOnly([
-              'completedIds', 'completedCount', 'contentNote', 'researchNote', 'buildingNote', 'deepDiveTopic', 'updatedAt'
-            ])
+            incoming().diff(existing()).affectedKeys().hasOnly(['completedIds', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['contentNote', 'researchNote', 'developmentNote', 'deepDiveTopicId', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['completedIds', 'contentNote', 'researchNote', 'developmentNote', 'deepDiveTopicId', 'updatedAt'])
           );
 
         allow delete: if isVerifiedOwner(userId)
@@ -256,7 +329,6 @@ service cloud.firestore {
           && existing().ownerId == request.auth.uid;
       }
 
-      // Subcollection: Research & learning unfamiliar topics queue
       match /topics/{topicId} {
         allow get: if isValidId(userId) && isValidId(topicId) && isOwner(userId);
         allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
@@ -264,7 +336,7 @@ service cloud.firestore {
         allow create: if isVerifiedOwner(userId)
           && isValidId(userId)
           && isValidId(topicId)
-          && isValidResearchTopic(incoming(), userId)
+          && isValidResearchTopic(incoming(), userId, topicId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && hasValidParentUser(userId);
@@ -272,22 +344,48 @@ service cloud.firestore {
         allow update: if isVerifiedOwner(userId)
           && isValidId(userId)
           && isValidId(topicId)
-          && isValidResearchTopic(incoming(), userId)
+          && isValidResearchTopic(incoming(), userId, topicId)
           && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && (
-            // Action: Change topic status
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
-            // Action: Edit topic title or notes
-            || incoming().diff(existing()).affectedKeys().hasOnly(['title', 'notes', 'updatedAt'])
-            // Action: Edit topic details & status
-            || incoming().diff(existing()).affectedKeys().hasOnly(['title', 'status', 'notes', 'weekKey', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['isDeepDive', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'links', 'priority', 'status', 'isDeepDive', 'weekKey', 'updatedAt'])
           );
 
         allow delete: if isVerifiedOwner(userId)
           && isValidId(userId)
           && isValidId(topicId)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      match /journals/{dateKey} {
+        allow get: if isValidId(userId) && isValidDateKey(dateKey) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidDateKey(dateKey)
+          && isValidJournalEntry(incoming(), userId, dateKey)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasValidParentUser(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidDateKey(dateKey)
+          && isValidJournalEntry(incoming(), userId, dateKey)
+          && incoming().ownerId == existing().ownerId
+          && incoming().dateKey == existing().dateKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['learned', 'built', 'accomplished', 'improve', 'updatedAt']);
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidDateKey(dateKey)
           && existing().ownerId == request.auth.uid;
       }
     }

@@ -4,6 +4,7 @@ import {
   BookOpen,
   Calendar,
   CheckSquare,
+  ChevronDown,
   Compass,
   LayoutDashboard,
   Menu,
@@ -13,7 +14,8 @@ import {
   SunMedium,
   X,
 } from 'lucide-react';
-import type { NavSection, ThemeMode } from '../types/tracker';
+import type { NavSection, ThemeMode, TrackerAccount } from '../types/tracker';
+import { getAccountInitials } from '../utils/trackerLogic';
 
 interface AppShellProps {
   activeSection: NavSection;
@@ -22,6 +24,9 @@ interface AppShellProps {
   onToggleTheme: () => void;
   dailyCounterLabel: string;
   sundayCounterLabel: string;
+  activeAccount: TrackerAccount;
+  accountCount: number;
+  onOpenAccounts: () => void;
   children: ReactNode;
 }
 
@@ -48,6 +53,9 @@ export function AppShell({
   onToggleTheme,
   dailyCounterLabel,
   sundayCounterLabel,
+  activeAccount,
+  accountCount,
+  onOpenAccounts,
   children,
 }: AppShellProps) {
   const [moreOpen, setMoreOpen] = useState(false);
@@ -116,12 +124,37 @@ export function AppShell({
           })}
         </nav>
 
-        <div className="p-3 border-t border-[#ecefe9] dark:border-[#202522]">
+        <div className="p-3 border-t border-[#ecefe9] dark:border-[#202522] space-y-1.5">
+          <button
+            type="button"
+            onClick={onOpenAccounts}
+            aria-label={`Switch account (currently ${activeAccount.name})`}
+            className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-[#f4f5f4] dark:bg-[#0e100f] border border-[#e2e5df] dark:border-[#242926] hover:bg-[#eaede8] dark:hover:bg-[#1b201d] transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <span
+                className="w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold text-white shrink-0"
+                style={{ backgroundColor: activeAccount.color }}
+              >
+                {getAccountInitials(activeAccount.name)}
+              </span>
+              <span className="min-w-0 text-left">
+                <span className="block text-xs font-semibold truncate text-[#151716] dark:text-[#eceeea]">
+                  {activeAccount.name}
+                </span>
+                <span className="block text-[10px] text-[#616763] dark:text-[#969d98]">
+                  {activeAccount.kind === 'cloud' ? 'Cloud' : `${accountCount} account${accountCount === 1 ? '' : 's'}`}
+                </span>
+              </span>
+            </span>
+            <ChevronDown className="w-3.5 h-3.5 text-[#616763] dark:text-[#969d98] shrink-0" aria-hidden="true" />
+          </button>
+
           <button
             type="button"
             onClick={onToggleTheme}
             aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            className="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium text-[#545a56] dark:text-[#9ea5a0] hover:bg-[#f2f4f1] dark:hover:bg-[#1c201e] hover:text-[#151716] dark:hover:text-[#eceeea] transition-colors cursor-pointer"
+            className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium text-[#545a56] dark:text-[#9ea5a0] hover:bg-[#f2f4f1] dark:hover:bg-[#1c201e] hover:text-[#151716] dark:hover:text-[#eceeea] transition-colors cursor-pointer"
           >
             <span className="flex items-center gap-3">
               {theme === 'dark' ? (
@@ -138,22 +171,38 @@ export function AppShell({
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
         {/* Compact Mobile Top Header */}
-        <header className="lg:hidden sticky top-0 z-30 h-12 bg-white/95 dark:bg-[#141715]/95 backdrop-blur-md border-b border-[#e0e3de] dark:border-[#242926] px-4 flex items-center justify-between gap-3">
+        <header className="lg:hidden sticky top-0 z-30 h-12 bg-white/95 dark:bg-[#141715]/95 backdrop-blur-md border-b border-[#e0e3de] dark:border-[#242926] px-4 flex items-center justify-between gap-2">
           <span className="font-display text-sm font-bold tracking-tight truncate">
             My Accountability Tracker 2027
           </span>
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-[#545a56] dark:text-[#a2a8a4] hover:bg-[#f0f2ee] dark:hover:bg-[#202522] cursor-pointer"
-          >
-            {theme === 'dark' ? (
-              <Sun className="w-4 h-4" aria-hidden="true" />
-            ) : (
-              <Moon className="w-4 h-4" aria-hidden="true" />
-            )}
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenAccounts}
+              aria-label={`Switch account (${activeAccount.name})`}
+              className="min-h-[34px] px-2 inline-flex items-center gap-1.5 rounded-lg border border-[#e2e5df] dark:border-[#262c28] bg-[#f4f5f4] dark:bg-[#0e100f] text-xs font-medium cursor-pointer"
+            >
+              <span
+                className="w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-bold text-white"
+                style={{ backgroundColor: activeAccount.color }}
+              >
+                {getAccountInitials(activeAccount.name)}
+              </span>
+              <span className="max-w-[72px] truncate">{activeAccount.name}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-[#545a56] dark:text-[#a2a8a4] hover:bg-[#f0f2ee] dark:hover:bg-[#202522] cursor-pointer"
+            >
+              {theme === 'dark' ? (
+                <Sun className="w-4 h-4" aria-hidden="true" />
+              ) : (
+                <Moon className="w-4 h-4" aria-hidden="true" />
+              )}
+            </button>
+          </div>
         </header>
 
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 pb-24 lg:pb-10">

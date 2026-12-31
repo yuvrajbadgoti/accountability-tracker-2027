@@ -9,15 +9,18 @@ import {
   createDefaultSettings,
   createEmptyDailyLog,
   createEmptySundayLog,
+  getAccountInitials,
   getActiveHabitsForDate,
   getCurrentStreak,
   getDayCompletionStatus,
   getMonthGridCells,
   getSundayForDateKey,
+  sanitizeRemindersForCloud,
   sanitizeUrl,
   toggleDailyCheckbox,
   toggleSundayCheckbox,
   updateLinkedinMessages,
+  validateAccountName,
   validateImportBundle,
 } from './trackerLogic';
 
@@ -170,3 +173,25 @@ test('export/import roundtrip, CSV escaping, and URL sanitization work safely', 
   assert.equal(sanitizeUrl('example.com'), 'https://example.com/');
   assert.equal(sanitizeUrl('javascript:alert(1)'), null);
 });
+
+test('multi-account helpers format initials, validate names, and sanitize reminders', () => {
+  assert.equal(getAccountInitials('Yuvraj Badgoti'), 'YB');
+  assert.equal(getAccountInitials('Alice'), 'AL');
+  assert.equal(getAccountInitials('  '), 'P');
+
+  assert.equal(validateAccountName('', ['Personal']).valid, false);
+  assert.equal(validateAccountName('personal', ['Personal']).valid, false);
+  assert.equal(validateAccountName('Personal', ['Personal'], 'Personal').valid, true);
+  assert.equal(validateAccountName('Alex Rivera', ['Personal']).valid, true);
+  assert.equal(validateAccountName('A'.repeat(41), []).valid, false);
+
+  const sanitized = sanitizeRemindersForCloud({
+    daily: { enabled: true, time: 'bad', message: 'x'.repeat(300) },
+    sunday: { enabled: false, time: '10:30', message: 'Review' },
+    evening: { enabled: true, time: '21:00', message: 'Reflect' },
+  });
+  assert.equal(sanitized.daily.time, '09:00');
+  assert.equal(sanitized.daily.message.length, 240);
+  assert.equal(sanitized.sunday.time, '10:30');
+});
+

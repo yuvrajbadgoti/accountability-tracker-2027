@@ -12,12 +12,14 @@ import type {
   AppSettings,
   RemindersState,
   ThemeMode,
+  TrackerAccount,
   TrackerDatabaseSnapshot,
 } from '../types/tracker';
 import {
   buildCsvExport,
   buildExportBundle,
   formatDateKey,
+  getAccountInitials,
   validateImportBundle,
 } from '../utils/trackerLogic';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -26,6 +28,9 @@ interface SettingsViewProps {
   settings: AppSettings;
   snapshot: TrackerDatabaseSnapshot;
   storageAvailable: boolean;
+  activeAccount: TrackerAccount;
+  accountCount: number;
+  onOpenAccounts: () => void;
   onToggleTheme: (mode: ThemeMode) => void;
   onUpdateReminders: (reminders: RemindersState) => void;
   onNotify: (title: string, message: string) => void;
@@ -78,6 +83,9 @@ export function SettingsView({
   settings,
   snapshot,
   storageAvailable,
+  activeAccount,
+  accountCount,
+  onOpenAccounts,
   onToggleTheme,
   onUpdateReminders,
   onNotify,
@@ -201,9 +209,37 @@ export function SettingsView({
     <div className="space-y-6">
       <section className="space-y-1">
         <div className="text-xs text-[#616763] dark:text-[#969d98]">
-          Settings · Reminders, theme, and local backups
+          Settings · Accounts, reminders, theme, and backups
         </div>
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Preferences & storage</h1>
+      </section>
+
+      {/* Active Account */}
+      <section className="bg-white dark:bg-[#141715] border border-[#e0e3de] dark:border-[#242926] rounded-xl p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex items-center gap-3.5 min-w-0">
+          <span
+            className="w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold text-white shrink-0"
+            style={{ backgroundColor: activeAccount.color }}
+          >
+            {getAccountInitials(activeAccount.name)}
+          </span>
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold truncate">{activeAccount.name}</h2>
+            <p className="text-xs text-[#616763] dark:text-[#969d98] truncate">
+              {activeAccount.kind === 'cloud'
+                ? `${activeAccount.email || 'Google account'} · Synced to cloud`
+                : `Local profile · ${accountCount} account${accountCount === 1 ? '' : 's'} on this device`}
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onOpenAccounts}
+          className="px-3.5 py-2 rounded-lg text-xs font-medium bg-[#256348] hover:bg-[#1f533c] text-white whitespace-nowrap self-start sm:self-center cursor-pointer transition-colors"
+        >
+          Manage accounts
+        </button>
       </section>
 
       {/* Appearance */}
@@ -411,10 +447,10 @@ export function SettingsView({
         <div className="pt-4 border-t border-[#eaede8] dark:border-[#202522] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="space-y-0.5">
             <div className="text-sm font-medium text-[#9f2b22] dark:text-[#f07b72]">
-              Delete all local data
+              Clear data for {activeAccount.name}
             </div>
             <p className="text-xs text-[#616763] dark:text-[#969d98]">
-              Permanently clears all habits, daily logs, Sunday reviews, topics, and journal entries from IndexedDB.
+              Removes habits, daily logs, Sunday reviews, topics, and journal entries for this account only. Other accounts stay untouched.
             </p>
           </div>
           <button

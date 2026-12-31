@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User as FirebaseUser } from 'firebase/auth';
 import { X } from 'lucide-react';
+import { AccountModal } from './components/AccountModal';
 import { AppShell } from './components/AppShell';
 import { CalendarView } from './components/CalendarView';
 import { DailyView } from './components/DailyView';
@@ -11,10 +13,14 @@ import { SundayView } from './components/SundayView';
 import { TopicsView } from './components/TopicsView';
 import {
   clearAllTrackerData,
+  createLocalAccount,
   deleteDailyLog,
   deleteJournal,
+  deleteLocalAccount,
   deleteTopic,
+  getActiveAccountId,
   importTrackerSnapshot,
+  listLocalAccounts,
   loadTrackerSnapshot,
   putCustomHabit,
   putDailyLog,
@@ -22,9 +28,27 @@ import {
   putSundayLog,
   putTopic,
   saveSettings,
+  setActiveAccountId,
+  updateLocalAccount,
 } from './db/indexedDb';
+import { auth, googleProvider, testConnection } from './firebase';
 import {
+  deleteCloudDailyLog,
+  deleteCloudJournal,
+  deleteCloudTopic,
+  loadCloudSnapshot,
+  saveCloudCustomHabit,
+  saveCloudDailyLog,
+  saveCloudJournal,
+  saveCloudSettings,
+  saveCloudSundayLog,
+  saveCloudTopic,
+  uploadSnapshotToCloud,
+} from './services/cloudSync';
+import {
+  ACCOUNT_COLORS,
   ALL_SUNDAY_TASK_IDS,
+  DEFAULT_ACCOUNT_ID,
   type AppSettings,
   type CustomHabit,
   type DailyLogRecord,
@@ -36,6 +60,7 @@ import {
   type SundayTaskId,
   type ThemeMode,
   type TopicItem,
+  type TrackerAccount,
   type TrackerDatabaseSnapshot,
 } from './types/tracker';
 import {
@@ -72,9 +97,39 @@ function createEmptySnapshot(todayKey: string): TrackerDatabaseSnapshot {
   };
 }
 
+function fallbackDefaultAccount(): TrackerAccount {
+  return {
+    id: DEFAULT_ACCOUNT_ID,
+    name: 'Personal',
+    kind: 'local',
+    color: ACCOUNT_COLORS[0],
+    createdAt: new Date().toISOString(),
+  };
+}
+
+function userToCloudAccount(user: FirebaseUser): TrackerAccount {
+  return {
+    id: user.uid,
+    name: user.displayName || user.email?.split('@')[0] || 'Cloud Account',
+    email: user.email || undefined,
+    kind: 'cloud',
+    color: '#2563eb',
+    createdAt: new Date().toISOString(),
+  };
+}
+
 export default function App() {
   const todayKey = useMemo(() => formatDateKey(new Date()), []);
   const currentSundayKey = useMemo(() => getSundayForDateKey(todayKey), [todayKey]);
+
+  const [localAccounts, setLocalAccounts] = useState<TrackerAccount[]>(() => [
+    fallbackDefaultAccount(),
+  ]);
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [activeAccountId, setActiveAccountIdState] = useState<string>(DEFAULT_ACCOUNT_ID);
+  const [accountsModalOpen, setAccountsModalOpen] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [syncingCloud, setSyncingCloud] = useState(false);
 
   const [snapshot, setSnapshot] = useState<TrackerDatabaseSnapshot>(() =>
     createEmptySnapshot(todayKey),
@@ -89,6 +144,22 @@ export default function App() {
   const [journalDateKey, setJournalDateKey] = useState<string>(todayKey);
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+
+  const cloudAccount = useMemo(
+    () => (firebaseUser ? userToCloudAccount(firebaseUser) : null),
+    [firebaseUser],
+  );
+
+  const activeAccount: TrackerAccount = useMemo(() => {
+    if (cloudAccount && activeAccountId === cloudAccount.id) return cloudAccount;
+    return (
+      localAccounts.find((a) => a.id === activeAccountId) ??
+      localAccounts[0] ??
+      fallbackDefaultAccount()
+    );
+  }, [activeAccountId, cloudAccount, localAccounts]);
+
+  const isCloudActive = activeAccount.kind === 'cloud' && firebaseUser !== null;
 
   const showToast = useCallback(
     (title: string, message?: string, action?: { label: string; onAction: () => void }) => {
@@ -109,22 +180,43 @@ export default function App() {
     [],
   );
 
-  // Load initial snapshot from IndexedDB
+  const applyLoadedSnapshot = useCallback(
+    (data: TrackerDatabaseSnapshot) => {
+      setSnapshot(data);
+      const startDate = data.settings.activeDateKey || todayKey;
+      setCalendarMonthKey(`${startDate.slice(0, 7)}-01`);
+      setCalendarSelectedDateKey(startDate);
+      setSelectedWeekKey(getSundayForDateKey(startDate));
+      setJournalDateKey(startDate);
+    },
+    [todayKey],
+  );
+
+  // Initial boot: test Firestore connection + load local accounts & active account snapshot
   useEffect(() => {
+    testConnection().catch(() => {});
     let active = true;
-    loadTrackerSnapshot()
-      .then((data) => {
+
+    (async () => {
+      try {
+        const [accounts, storedActiveId] = await Promise.all([
+          listLocalAccounts(),
+          getActiveAccountId(),
+        ]);
         if (!active) return;
-        setSnapshot(data);
+
+        setLocalAccounts(accounts);
+        const resolvedId = accounts.some((a) => a.id === storedActiveId)
+          ? storedActiveId
+          : accounts[0]?.id ?? DEFAULT_ACCOUNT_ID;
+        setActiveAccountIdState(resolvedId);
+
+        const data = await loadTrackerSnapshot(resolvedId);
+        if (!active) return;
+        applyLoadedSnapshot(data);
         setStorageAvailable(true);
-        const startDate = data.settings.activeDateKey || todayKey;
-        setCalendarMonthKey(`${startDate.slice(0, 7)}-01`);
-        setCalendarSelectedDateKey(startDate);
-        setSelectedWeekKey(getSundayForDateKey(startDate));
-        setJournalDateKey(startDate);
         setLoaded(true);
-      })
-      .catch(() => {
+      } catch {
         if (!active) return;
         setStorageAvailable(false);
         setLoaded(true);
@@ -132,13 +224,22 @@ export default function App() {
           'IndexedDB unavailable',
           'Running in memory for this session. Export JSON to save backups.',
         );
-      });
+      }
+    })();
 
     return () => {
       active = false;
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     };
-  }, [todayKey, showToast]);
+  }, [applyLoadedSnapshot, showToast]);
+
+  // Listen to Firebase Auth state (keeps Google account available in switcher)
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setFirebaseUser(user);
+    });
+    return unsub;
+  }, []);
 
   // Sync Tailwind dark mode class
   useEffect(() => {
@@ -156,7 +257,7 @@ export default function App() {
           new Notification(title, { body: message });
           return;
         } catch {
-          // Fall back to in-app toast below
+          // Fall back to in-app toast
         }
       }
       showToast(title, message);
@@ -164,12 +265,33 @@ export default function App() {
     [showToast],
   );
 
-  const persistSettings = useCallback((nextSettings: AppSettings) => {
-    setSnapshot((prev) => ({ ...prev, settings: nextSettings }));
-    saveSettings(nextSettings).catch(() => {
-      setStorageAvailable(false);
-    });
-  }, []);
+  const reportCloudError = useCallback(
+    (label: string) => {
+      showToast('Cloud sync issue', `Could not ${label}. Changes remain saved on this device.`);
+    },
+    [showToast],
+  );
+
+  const activeAccountIdRef = useRef(activeAccount.id);
+  activeAccountIdRef.current = activeAccount.id;
+  const firebaseUserRef = useRef(firebaseUser);
+  firebaseUserRef.current = firebaseUser;
+  const isCloudActiveRef = useRef(isCloudActive);
+  isCloudActiveRef.current = isCloudActive;
+
+  const persistSettings = useCallback(
+    (nextSettings: AppSettings) => {
+      const targetId = activeAccountIdRef.current;
+      setSnapshot((prev) => ({ ...prev, settings: nextSettings }));
+      saveSettings(targetId, nextSettings).catch(() => setStorageAvailable(false));
+      if (isCloudActiveRef.current && firebaseUserRef.current) {
+        saveCloudSettings(firebaseUserRef.current, nextSettings).catch(() =>
+          reportCloudError('update preferences'),
+        );
+      }
+    },
+    [reportCloudError],
+  );
 
   // Reminder scheduler checking every 30s
   const settingsRef = useRef(snapshot.settings);
@@ -217,6 +339,147 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [loaded, dispatchNotification, persistSettings]);
 
+  const handleSwitchAccount = useCallback(
+    async (target: TrackerAccount) => {
+      if (target.id === activeAccount.id) return;
+      if (target.kind === 'cloud' && firebaseUser) {
+        setSyncingCloud(true);
+        try {
+          const cloudData = await loadCloudSnapshot(firebaseUser);
+          await importTrackerSnapshot(target.id, cloudData, 'replace').catch(() => {});
+          setActiveAccountIdState(target.id);
+          applyLoadedSnapshot(cloudData);
+          showToast('Switched to cloud account', `Loaded ${target.name}.`);
+        } catch {
+          showToast('Cloud load failed', 'Could not load cloud data. Please try again.');
+        } finally {
+          setSyncingCloud(false);
+        }
+        return;
+      }
+
+      try {
+        const data = await loadTrackerSnapshot(target.id);
+        setActiveAccountIdState(target.id);
+        await setActiveAccountId(target.id).catch(() => {});
+        applyLoadedSnapshot(data);
+        showToast('Account switched', `Now recording for ${target.name}.`);
+      } catch {
+        setStorageAvailable(false);
+        setActiveAccountIdState(target.id);
+        applyLoadedSnapshot(createEmptySnapshot(todayKey));
+      }
+    },
+    [activeAccount.id, applyLoadedSnapshot, firebaseUser, showToast, todayKey],
+  );
+
+  const handleCreateLocalAccount = async (name: string, color: string) => {
+    try {
+      const created = await createLocalAccount(name, color);
+      setLocalAccounts((prev) => [...prev, created]);
+      setActiveAccountIdState(created.id);
+      await setActiveAccountId(created.id);
+      applyLoadedSnapshot(createEmptySnapshot(todayKey));
+      showToast('Account created', `Switched to ${created.name}.`);
+    } catch {
+      const fallback: TrackerAccount = {
+        id: generateId('local'),
+        name,
+        kind: 'local',
+        color,
+        createdAt: new Date().toISOString(),
+      };
+      setLocalAccounts((prev) => [...prev, fallback]);
+      setActiveAccountIdState(fallback.id);
+      applyLoadedSnapshot(createEmptySnapshot(todayKey));
+      setStorageAvailable(false);
+    }
+  };
+
+  const handleRenameLocalAccount = async (account: TrackerAccount, newName: string) => {
+    const updated: TrackerAccount = { ...account, name: newName };
+    setLocalAccounts((prev) => prev.map((a) => (a.id === account.id ? updated : a)));
+    await updateLocalAccount(updated).catch(() => setStorageAvailable(false));
+    showToast('Account renamed', `Updated to "${newName}".`);
+  };
+
+  const handleDeleteLocalAccount = async (account: TrackerAccount) => {
+    if (localAccounts.length <= 1) return;
+    const remaining = localAccounts.filter((a) => a.id !== account.id);
+    await deleteLocalAccount(account.id).catch(() => setStorageAvailable(false));
+    setLocalAccounts(remaining);
+
+    if (activeAccountId === account.id) {
+      const next = remaining[0];
+      setActiveAccountIdState(next.id);
+      await setActiveAccountId(next.id).catch(() => {});
+      const data = await loadTrackerSnapshot(next.id).catch(() => createEmptySnapshot(todayKey));
+      applyLoadedSnapshot(data);
+    }
+    showToast('Account deleted', `"${account.name}" and its local records were removed.`);
+  };
+
+  const handleSignInGoogle = async () => {
+    setAuthBusy(true);
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      const user = cred.user;
+      setFirebaseUser(user);
+      setSyncingCloud(true);
+      const cloudData = await loadCloudSnapshot(user);
+      await importTrackerSnapshot(user.uid, cloudData, 'replace').catch(() => {});
+      setActiveAccountIdState(user.uid);
+      applyLoadedSnapshot(cloudData);
+      showToast('Signed in', `Synced with ${user.displayName || user.email || 'Google account'}.`);
+      setAccountsModalOpen(false);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (!msg.includes('popup-closed-by-user')) {
+        showToast('Sign-in failed', 'Please allow pop-ups and try again.');
+      }
+    } finally {
+      setSyncingCloud(false);
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignOutGoogle = async () => {
+    setAuthBusy(true);
+    try {
+      const wasCloud = isCloudActive;
+      await signOut(auth);
+      setFirebaseUser(null);
+      if (wasCloud) {
+        const fallback = localAccounts[0] ?? fallbackDefaultAccount();
+        setActiveAccountIdState(fallback.id);
+        const data = await loadTrackerSnapshot(fallback.id).catch(() =>
+          createEmptySnapshot(todayKey),
+        );
+        applyLoadedSnapshot(data);
+      }
+      showToast('Signed out', 'Back on local device accounts.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleCopyLocalToCloud = async () => {
+    if (!firebaseUser) return;
+    setSyncingCloud(true);
+    try {
+      await uploadSnapshotToCloud(firebaseUser, snapshot);
+      const cloudData = await loadCloudSnapshot(firebaseUser);
+      await importTrackerSnapshot(firebaseUser.uid, cloudData, 'replace').catch(() => {});
+      setActiveAccountIdState(firebaseUser.uid);
+      applyLoadedSnapshot(cloudData);
+      showToast('Uploaded to cloud', 'Your local records are now synced to your Google account.');
+    } catch {
+      reportCloudError('upload local profile');
+    } finally {
+      setSyncingCloud(false);
+    }
+  };
+
   const activeDateKey = snapshot.settings.activeDateKey || todayKey;
   const activeHabits = useMemo(
     () => getActiveHabitsForDate(snapshot.customHabits, activeDateKey),
@@ -247,11 +510,15 @@ export default function App() {
     const base =
       snapshot.dailyLogs[activeDateKey] ?? createEmptyDailyLog(activeDateKey, activeHabits.length);
     const updated = toggleDailyCheckbox(base, habitId, activeHabits.length);
+    const accId = activeAccount.id;
     setSnapshot((prev) => ({
       ...prev,
       dailyLogs: { ...prev.dailyLogs, [activeDateKey]: updated },
     }));
-    putDailyLog(updated).catch(() => setStorageAvailable(false));
+    putDailyLog(accId, updated).catch(() => setStorageAvailable(false));
+    if (isCloudActive && firebaseUser) {
+      saveCloudDailyLog(firebaseUser.uid, updated).catch(() => reportCloudError('save daily log'));
+    }
   };
 
   const handleSetLinkedinMessages = (value: number) => {
@@ -259,11 +526,17 @@ export default function App() {
       snapshot.dailyLogs[activeDateKey] ?? createEmptyDailyLog(activeDateKey, activeHabits.length);
     const updated = updateLinkedinMessages(base, value);
     // Strict: totalTasks preserved, completedIds untouched (never auto-checks!)
+    const accId = activeAccount.id;
     setSnapshot((prev) => ({
       ...prev,
       dailyLogs: { ...prev.dailyLogs, [activeDateKey]: updated },
     }));
-    putDailyLog(updated).catch(() => setStorageAvailable(false));
+    putDailyLog(accId, updated).catch(() => setStorageAvailable(false));
+    if (isCloudActive && firebaseUser) {
+      saveCloudDailyLog(firebaseUser.uid, updated).catch(() =>
+        reportCloudError('update message count'),
+      );
+    }
   };
 
   const handleSaveDailyNote = (habitId: string, note: string) => {
@@ -275,11 +548,15 @@ export default function App() {
       notes: { ...base.notes, [habitId]: note },
       updatedAt: new Date().toISOString(),
     };
+    const accId = activeAccount.id;
     setSnapshot((prev) => ({
       ...prev,
       dailyLogs: { ...prev.dailyLogs, [activeDateKey]: updated },
     }));
-    putDailyLog(updated).catch(() => setStorageAvailable(false));
+    putDailyLog(accId, updated).catch(() => setStorageAvailable(false));
+    if (isCloudActive && firebaseUser) {
+      saveCloudDailyLog(firebaseUser.uid, updated).catch(() => reportCloudError('save note'));
+    }
   };
 
   const handleAddCustomHabit = (label: string, category: string) => {
@@ -297,6 +574,7 @@ export default function App() {
       ? { ...existingLog, totalTasks: Math.max(existingLog.totalTasks, nextTotal) }
       : null;
 
+    const accId = activeAccount.id;
     setSnapshot((prev) => ({
       ...prev,
       customHabits: nextHabits,
@@ -304,8 +582,18 @@ export default function App() {
         ? { ...prev.dailyLogs, [activeDateKey]: updatedLog }
         : prev.dailyLogs,
     }));
-    putCustomHabit(newHabit).catch(() => setStorageAvailable(false));
-    if (updatedLog) putDailyLog(updatedLog).catch(() => setStorageAvailable(false));
+    putCustomHabit(accId, newHabit).catch(() => setStorageAvailable(false));
+    if (updatedLog) putDailyLog(accId, updatedLog).catch(() => setStorageAvailable(false));
+    if (isCloudActive && firebaseUser) {
+      saveCloudCustomHabit(firebaseUser.uid, newHabit).catch(() =>
+        reportCloudError('save custom habit'),
+      );
+      if (updatedLog) {
+        saveCloudDailyLog(firebaseUser.uid, updatedLog).catch(() =>
+          reportCloudError('update daily total'),
+        );
+      }
+    }
     showToast('Habit added', `"${label}" added starting ${formatShortDate(activeDateKey)}.`);
   };
 
@@ -313,11 +601,17 @@ export default function App() {
     const target = snapshot.customHabits.find((h) => h.id === habitId);
     if (!target) return;
     const archived: CustomHabit = { ...target, archived: true };
+    const accId = activeAccount.id;
     setSnapshot((prev) => ({
       ...prev,
       customHabits: prev.customHabits.map((h) => (h.id === habitId ? archived : h)),
     }));
-    putCustomHabit(archived).catch(() => setStorageAvailable(false));
+    putCustomHabit(accId, archived).catch(() => setStorageAvailable(false));
+    if (isCloudActive && firebaseUser) {
+      saveCloudCustomHabit(firebaseUser.uid, archived).catch(() =>
+        reportCloudError('archive custom habit'),
+      );
+    }
     showToast('Habit archived', 'Previous daily records remain preserved.');
   };
 
@@ -336,21 +630,33 @@ export default function App() {
   };
 
   const handleClearDay = () => {
+    const accId = activeAccount.id;
     const nextDailyLogs = { ...snapshot.dailyLogs };
     delete nextDailyLogs[activeDateKey];
     setSnapshot((prev) => ({ ...prev, dailyLogs: nextDailyLogs }));
-    deleteDailyLog(activeDateKey).catch(() => setStorageAvailable(false));
+    deleteDailyLog(accId, activeDateKey).catch(() => setStorageAvailable(false));
+    if (isCloudActive && firebaseUser) {
+      deleteCloudDailyLog(firebaseUser.uid, activeDateKey).catch(() =>
+        reportCloudError('clear day log'),
+      );
+    }
     showToast('Day cleared', `${formatShortDate(activeDateKey)} checklist was cleared.`);
   };
 
   const handleToggleSundayTask = (taskId: SundayTaskId) => {
     const base = snapshot.sundayLogs[selectedWeekKey] ?? createEmptySundayLog(selectedWeekKey);
     const updated = toggleSundayCheckbox(base, taskId);
+    const accId = activeAccount.id;
     setSnapshot((prev) => ({
       ...prev,
       sundayLogs: { ...prev.sundayLogs, [selectedWeekKey]: updated },
     }));
-    putSundayLog(updated).catch(() => setStorageAvailable(false));
+    putSundayLog(accId, updated).catch(() => setStorageAvailable(false));
+    if (isCloudActive && firebaseUser) {
+      saveCloudSundayLog(firebaseUser.uid, updated).catch(() =>
+        reportCloudError('save Sunday task'),
+      );
+    }
   };
 
   const handleSaveSundayNote = (category: SundayCategoryKey, value: string) => {
@@ -360,11 +666,17 @@ export default function App() {
       notes: { ...base.notes, [category]: value },
       updatedAt: new Date().toISOString(),
     };
+    const accId = activeAccount.id;
     setSnapshot((prev) => ({
       ...prev,
       sundayLogs: { ...prev.sundayLogs, [selectedWeekKey]: updated },
     }));
-    putSundayLog(updated).catch(() => setStorageAvailable(false));
+    putSundayLog(accId, updated).catch(() => setStorageAvailable(false));
+    if (isCloudActive && firebaseUser) {
+      saveCloudSundayLog(firebaseUser.uid, updated).catch(() =>
+        reportCloudError('save Sunday note'),
+      );
+    }
   };
 
   const handleSelectDeepDiveTopic = (topicId: string) => {
@@ -374,24 +686,37 @@ export default function App() {
       deepDiveTopicId: topicId,
       updatedAt: new Date().toISOString(),
     };
+    const accId = activeAccount.id;
     setSnapshot((prev) => ({
       ...prev,
       sundayLogs: { ...prev.sundayLogs, [selectedWeekKey]: updated },
     }));
-    putSundayLog(updated).catch(() => setStorageAvailable(false));
+    putSundayLog(accId, updated).catch(() => setStorageAvailable(false));
+    if (isCloudActive && firebaseUser) {
+      saveCloudSundayLog(firebaseUser.uid, updated).catch(() =>
+        reportCloudError('save deep-dive topic'),
+      );
+    }
   };
 
   const handleResetSunday = () => {
     const cleared = createEmptySundayLog(selectedWeekKey);
+    const accId = activeAccount.id;
     setSnapshot((prev) => ({
       ...prev,
       sundayLogs: { ...prev.sundayLogs, [selectedWeekKey]: cleared },
     }));
-    putSundayLog(cleared).catch(() => setStorageAvailable(false));
+    putSundayLog(accId, cleared).catch(() => setStorageAvailable(false));
+    if (isCloudActive && firebaseUser) {
+      saveCloudSundayLog(firebaseUser.uid, cleared).catch(() =>
+        reportCloudError('reset Sunday log'),
+      );
+    }
     showToast('Sunday cleared', `${formatShortDate(selectedWeekKey)} commitments reset.`);
   };
 
   const handleSaveTopic = (topic: TopicItem) => {
+    const accId = activeAccount.id;
     setSnapshot((prev) => {
       const exists = prev.topics.some((t) => t.id === topic.id);
       const nextTopics = exists
@@ -400,33 +725,48 @@ export default function App() {
       nextTopics.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
       return { ...prev, topics: nextTopics };
     });
-    putTopic(topic).catch(() => setStorageAvailable(false));
+    putTopic(accId, topic).catch(() => setStorageAvailable(false));
+    if (isCloudActive && firebaseUser) {
+      saveCloudTopic(firebaseUser.uid, topic).catch(() => reportCloudError('save topic'));
+    }
   };
 
   const handleDeleteTopic = (topicId: string) => {
+    const accId = activeAccount.id;
     setSnapshot((prev) => ({
       ...prev,
       topics: prev.topics.filter((t) => t.id !== topicId),
     }));
-    deleteTopic(topicId).catch(() => setStorageAvailable(false));
+    deleteTopic(accId, topicId).catch(() => setStorageAvailable(false));
+    if (isCloudActive && firebaseUser) {
+      deleteCloudTopic(firebaseUser.uid, topicId).catch(() => reportCloudError('delete topic'));
+    }
     showToast('Topic deleted');
   };
 
   const handleSaveJournal = (entry: JournalEntry) => {
+    const accId = activeAccount.id;
     setSnapshot((prev) => ({
       ...prev,
       journals: { ...prev.journals, [entry.dateKey]: entry },
     }));
-    putJournal(entry).catch(() => setStorageAvailable(false));
+    putJournal(accId, entry).catch(() => setStorageAvailable(false));
+    if (isCloudActive && firebaseUser) {
+      saveCloudJournal(firebaseUser.uid, entry).catch(() => reportCloudError('save journal'));
+    }
   };
 
   const handleDeleteJournal = (dateKey: string) => {
+    const accId = activeAccount.id;
     setSnapshot((prev) => {
       const nextJournals = { ...prev.journals };
       delete nextJournals[dateKey];
       return { ...prev, journals: nextJournals };
     });
-    deleteJournal(dateKey).catch(() => setStorageAvailable(false));
+    deleteJournal(accId, dateKey).catch(() => setStorageAvailable(false));
+    if (isCloudActive && firebaseUser) {
+      deleteCloudJournal(firebaseUser.uid, dateKey).catch(() => reportCloudError('delete journal'));
+    }
     showToast('Journal deleted', `${formatShortDate(dateKey)} entry removed.`);
   };
 
@@ -438,16 +778,19 @@ export default function App() {
     incoming: TrackerDatabaseSnapshot,
     mode: 'merge' | 'replace',
   ) => {
+    const accId = activeAccount.id;
     try {
-      await importTrackerSnapshot(incoming, mode);
-      const fresh = await loadTrackerSnapshot();
+      await importTrackerSnapshot(accId, incoming, mode);
+      const fresh = await loadTrackerSnapshot(accId);
       setSnapshot(fresh);
+      if (isCloudActive && firebaseUser) {
+        await uploadSnapshotToCloud(firebaseUser, fresh);
+      }
       showToast(
         mode === 'replace' ? 'Backup restored' : 'Backup merged',
-        'IndexedDB records have been updated.',
+        `Updated records for ${activeAccount.name}.`,
       );
     } catch {
-      // Fallback in-memory update if IndexedDB fails
       setStorageAvailable(false);
       if (mode === 'replace') {
         setSnapshot(incoming);
@@ -474,10 +817,23 @@ export default function App() {
   };
 
   const handleClearAllData = async () => {
+    const accId = activeAccount.id;
     try {
-      await clearAllTrackerData();
+      await clearAllTrackerData(accId);
     } catch {
       setStorageAvailable(false);
+    }
+    if (isCloudActive && firebaseUser) {
+      // Clear active cloud user's subcollections cleanly
+      await Promise.all([
+        ...Object.keys(snapshot.dailyLogs).map((k) =>
+          deleteCloudDailyLog(firebaseUser.uid, k).catch(() => {}),
+        ),
+        ...snapshot.topics.map((t) => deleteCloudTopic(firebaseUser.uid, t.id).catch(() => {})),
+        ...Object.keys(snapshot.journals).map((k) =>
+          deleteCloudJournal(firebaseUser.uid, k).catch(() => {}),
+        ),
+      ]);
     }
     const fresh = createEmptySnapshot(todayKey);
     setSnapshot(fresh);
@@ -485,7 +841,7 @@ export default function App() {
     setCalendarMonthKey(`${todayKey.slice(0, 7)}-01`);
     setCalendarSelectedDateKey(todayKey);
     setJournalDateKey(todayKey);
-    showToast('All local data cleared', 'Your tracker has been reset to a clean slate.');
+    showToast('Account data cleared', `Cleared all records for ${activeAccount.name}.`);
   };
 
   const handleInspectDate = (dateKey: string) => {
@@ -512,6 +868,9 @@ export default function App() {
       onToggleTheme={handleToggleTheme}
       dailyCounterLabel={dailyCounterLabel}
       sundayCounterLabel={sundayCounterLabel}
+      activeAccount={activeAccount}
+      accountCount={localAccounts.length + (cloudAccount ? 1 : 0)}
+      onOpenAccounts={() => setAccountsModalOpen(true)}
     >
       {activeSection === 'dashboard' && (
         <DashboardView
@@ -614,6 +973,9 @@ export default function App() {
           settings={snapshot.settings}
           snapshot={snapshot}
           storageAvailable={storageAvailable}
+          activeAccount={activeAccount}
+          accountCount={localAccounts.length + (cloudAccount ? 1 : 0)}
+          onOpenAccounts={() => setAccountsModalOpen(true)}
           onToggleTheme={handleSetTheme}
           onUpdateReminders={handleUpdateReminders}
           onNotify={dispatchNotification}
@@ -621,6 +983,23 @@ export default function App() {
           onClearAllData={handleClearAllData}
         />
       )}
+
+      <AccountModal
+        open={accountsModalOpen}
+        onClose={() => setAccountsModalOpen(false)}
+        localAccounts={localAccounts}
+        cloudAccount={cloudAccount}
+        activeAccountId={activeAccount.id}
+        authBusy={authBusy}
+        syncingCloud={syncingCloud}
+        onSwitchAccount={handleSwitchAccount}
+        onCreateLocalAccount={handleCreateLocalAccount}
+        onRenameLocalAccount={handleRenameLocalAccount}
+        onDeleteLocalAccount={handleDeleteLocalAccount}
+        onSignInGoogle={handleSignInGoogle}
+        onSignOutGoogle={handleSignOutGoogle}
+        onCopyLocalToCloud={handleCopyLocalToCloud}
+      />
 
       {/* Toast Notification */}
       {toast && (
