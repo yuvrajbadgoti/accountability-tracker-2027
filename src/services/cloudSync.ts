@@ -18,6 +18,7 @@ import {
   type AppSettings,
   type CustomHabit,
   type DailyLogRecord,
+  type GrowthEntry,
   type JournalEntry,
   type SundayLogRecord,
   type TopicItem,
@@ -28,6 +29,7 @@ import {
   formatDateKey,
   isValidDateKey,
   sanitizeCustomizations,
+  sanitizeGrowthEntry,
   sanitizeRemindersForCloud,
 } from '../utils/trackerLogic';
 
@@ -111,12 +113,13 @@ export async function loadCloudSnapshot(user: FirebaseUser): Promise<TrackerData
     }
   };
 
-  const [habitsSnap, dailySnap, sundaySnap, topicsSnap, journalsSnap] = await Promise.all([
+  const [habitsSnap, dailySnap, sundaySnap, topicsSnap, journalsSnap, growthSnap] = await Promise.all([
     loadList('customHabits', 100),
     loadList('dailyLogs', 400),
     loadList('sundayLogs', 120),
     loadList('topics', 300),
     loadList('journals', 400),
+    loadList('growthEntries', 500),
   ]);
 
   const customHabits: CustomHabit[] = habitsSnap.docs.map((d) => {
@@ -200,6 +203,24 @@ export async function loadCloudSnapshot(user: FirebaseUser): Promise<TrackerData
     };
   }
 
+  const growthEntries: GrowthEntry[] = growthSnap.docs
+    .map((d) => {
+      const data = d.data();
+      return sanitizeGrowthEntry({
+        id: String(data.id ?? d.id),
+        programId: data.programId,
+        periodKey: String(data.periodKey ?? formatDateKey(new Date())),
+        title: String(data.title ?? ''),
+        notes: String(data.notes ?? ''),
+        link: String(data.link ?? ''),
+        status: data.status === 'done' ? 'done' : 'active',
+        createdAt: tsToIso(data.createdAt),
+        updatedAt: tsToIso(data.updatedAt),
+      });
+    })
+    .filter((g): g is GrowthEntry => g !== null);
+  growthEntries.sort((a, b) => b.periodKey.localeCompare(a.periodKey) || b.updatedAt.localeCompare(a.updatedAt));
+
   return {
     settings,
     customHabits,
@@ -207,6 +228,7 @@ export async function loadCloudSnapshot(user: FirebaseUser): Promise<TrackerData
     sundayLogs,
     topics,
     journals,
+    growthEntries,
   };
 }
 
@@ -450,6 +472,53 @@ export async function deleteCloudJournal(uid: string, dateKey: string): Promise<
   }
 }
 
+export async function saveCloudGrowthEntry(uid: string, entry: GrowthEntry): Promise<void> {
+  const path = `users/${uid}/growthEntries/${entry.id}`;
+  const ref = doc(db, 'users', uid, 'growthEntries', entry.id);
+  const title = entry.title.trim().slice(0, 180) || 'Entry';
+  const notes = String(entry.notes ?? '').slice(0, 2000);
+  const link = String(entry.link ?? '').slice(0, 500);
+
+  try {
+    const existing = await getDoc(ref);
+    if (existing.exists()) {
+      await updateDoc(ref, {
+        programId: entry.programId,
+        periodKey: entry.periodKey,
+        title,
+        notes,
+        link,
+        status: entry.status === 'done' ? 'done' : 'active',
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        ownerId: uid,
+        id: entry.id,
+        programId: entry.programId,
+        periodKey: entry.periodKey,
+        title,
+        notes,
+        link,
+        status: entry.status === 'done' ? 'done' : 'active',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteCloudGrowthEntry(uid: string, entryId: string): Promise<void> {
+  const path = `users/${uid}/growthEntries/${entryId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'growthEntries', entryId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
 export async function uploadSnapshotToCloud(
   user: FirebaseUser,
   snapshot: TrackerDatabaseSnapshot,
@@ -471,5 +540,8 @@ export async function uploadSnapshotToCloud(
   }
   for (const journal of Object.values(snapshot.journals)) {
     await saveCloudJournal(user.uid, journal);
+  }
+  for (const entry of snapshot.growthEntries ?? []) {
+    await saveCloudGrowthEntry(user.uid, entry);
   }
 }

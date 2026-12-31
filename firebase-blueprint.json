@@ -314,6 +314,69 @@
         }
       },
       "required": ["ownerId", "dateKey", "learned", "built", "accomplished", "improve", "createdAt", "updatedAt"]
+    },
+    "GrowthEntry": {
+      "title": "GrowthEntry",
+      "description": "Per-account 2027 Growth Playbook entry (Weekly Wins, Thought Library, Mentor Coffee, Industry Pulse, Monthly Build, Cold Outreach, Weekly Publish, Skill Sprint, or Pulse Leader).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "programId": {
+          "type": "string",
+          "enum": [
+            "weekly-win",
+            "linkedin-thought",
+            "mentor-coffee",
+            "industry-pulse",
+            "monthly-build",
+            "cold-outreach",
+            "weekly-publish",
+            "skill-sprint",
+            "pulse-leader"
+          ]
+        },
+        "periodKey": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "link": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "done"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "id", "programId", "periodKey", "title", "notes", "link", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -340,6 +403,10 @@
     "/users/{userId}/journals/{dateKey}": {
       "schema": { "$ref": "#/entities/JournalEntry" },
       "description": "Daily journal reflections keyed by YYYY-MM-DD."
+    },
+    "/users/{userId}/growthEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/GrowthEntry" },
+      "description": "2027 Growth Playbook entries and Industry Pulse leaders."
     }
   }
 }

@@ -4,6 +4,7 @@ import {
   type AppSettings,
   type CustomHabit,
   type DailyLogRecord,
+  type GrowthEntry,
   type JournalEntry,
   type SundayLogRecord,
   type TopicItem,
@@ -13,7 +14,7 @@ import {
 import { createDefaultSettings, formatDateKey, generateId } from '../utils/trackerLogic';
 
 const DB_NAME = 'accountability_tracker_2027';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 const LEGACY_STORES = {
   settings: 'settings',
@@ -33,6 +34,7 @@ const STORES = {
   sundayLogs: 'v2_sundayLogs',
   topics: 'v2_topics',
   journals: 'v2_journals',
+  growth: 'v2_growth',
 } as const;
 
 const SCOPED_STORES = [
@@ -42,6 +44,7 @@ const SCOPED_STORES = [
   STORES.sundayLogs,
   STORES.topics,
   STORES.journals,
+  STORES.growth,
 ] as const;
 
 interface MetaRecord {
@@ -322,14 +325,16 @@ export async function loadTrackerSnapshot(
   const todayKey = formatDateKey(new Date());
   const db = await openDb();
 
-  const [settingsArr, customHabits, dailyArr, sundayArr, topics, journalArr] = await Promise.all([
-    getAllForAccount<AppSettings>(db, STORES.settings, accountId),
-    getAllForAccount<CustomHabit>(db, STORES.customHabits, accountId),
-    getAllForAccount<DailyLogRecord>(db, STORES.dailyLogs, accountId),
-    getAllForAccount<SundayLogRecord>(db, STORES.sundayLogs, accountId),
-    getAllForAccount<TopicItem>(db, STORES.topics, accountId),
-    getAllForAccount<JournalEntry>(db, STORES.journals, accountId),
-  ]);
+  const [settingsArr, customHabits, dailyArr, sundayArr, topics, journalArr, growthEntries] =
+    await Promise.all([
+      getAllForAccount<AppSettings>(db, STORES.settings, accountId),
+      getAllForAccount<CustomHabit>(db, STORES.customHabits, accountId),
+      getAllForAccount<DailyLogRecord>(db, STORES.dailyLogs, accountId),
+      getAllForAccount<SundayLogRecord>(db, STORES.sundayLogs, accountId),
+      getAllForAccount<TopicItem>(db, STORES.topics, accountId),
+      getAllForAccount<JournalEntry>(db, STORES.journals, accountId),
+      getAllForAccount<GrowthEntry>(db, STORES.growth, accountId),
+    ]);
 
   const settings = settingsArr.find((s) => s.id === 'app_prefs') ?? createDefaultSettings(todayKey);
 
@@ -344,6 +349,7 @@ export async function loadTrackerSnapshot(
 
   topics.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   customHabits.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  growthEntries.sort((a, b) => b.periodKey.localeCompare(a.periodKey) || b.updatedAt.localeCompare(a.updatedAt));
 
   return {
     settings,
@@ -352,6 +358,7 @@ export async function loadTrackerSnapshot(
     sundayLogs,
     topics,
     journals,
+    growthEntries,
   };
 }
 
@@ -410,6 +417,16 @@ export async function deleteJournal(accountId: string, dateKey: string): Promise
   await deleteScoped(db, STORES.journals, accountId, dateKey);
 }
 
+export async function putGrowthEntry(accountId: string, entry: GrowthEntry): Promise<void> {
+  const db = await openDb();
+  await putScoped(db, STORES.growth, accountId, entry.id, entry);
+}
+
+export async function deleteGrowthEntry(accountId: string, id: string): Promise<void> {
+  const db = await openDb();
+  await deleteScoped(db, STORES.growth, accountId, id);
+}
+
 export async function importTrackerSnapshot(
   accountId: string,
   snapshot: TrackerDatabaseSnapshot,
@@ -458,6 +475,13 @@ export async function importTrackerSnapshot(
           storageKey: makeScopedKey(accountId, j.dateKey),
           accountId,
           data: j,
+        });
+      }
+      for (const g of snapshot.growthEntries ?? []) {
+        tx.objectStore(STORES.growth).put({
+          storageKey: makeScopedKey(accountId, g.id),
+          accountId,
+          data: g,
         });
       }
     };

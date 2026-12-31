@@ -6,6 +6,7 @@ import { AppShell } from './components/AppShell';
 import { CalendarView } from './components/CalendarView';
 import { DailyView } from './components/DailyView';
 import { DashboardView } from './components/DashboardView';
+import { GrowthView } from './components/GrowthView';
 import { JournalView } from './components/JournalView';
 import { SettingsView } from './components/SettingsView';
 import { StatisticsView } from './components/StatisticsView';
@@ -15,6 +16,7 @@ import {
   clearAllTrackerData,
   createLocalAccount,
   deleteDailyLog,
+  deleteGrowthEntry,
   deleteJournal,
   deleteLocalAccount,
   deleteSundayLog,
@@ -25,6 +27,7 @@ import {
   loadTrackerSnapshot,
   putCustomHabit,
   putDailyLog,
+  putGrowthEntry,
   putJournal,
   putSundayLog,
   putTopic,
@@ -35,12 +38,14 @@ import {
 import { auth, googleProvider, testConnection } from './firebase';
 import {
   deleteCloudDailyLog,
+  deleteCloudGrowthEntry,
   deleteCloudJournal,
   deleteCloudSundayLog,
   deleteCloudTopic,
   loadCloudSnapshot,
   saveCloudCustomHabit,
   saveCloudDailyLog,
+  saveCloudGrowthEntry,
   saveCloudJournal,
   saveCloudSettings,
   saveCloudSundayLog,
@@ -55,6 +60,7 @@ import {
   type CustomHabit,
   type DailyHabitDef,
   type DailyLogRecord,
+  type GrowthEntry,
   type JournalEntry,
   type NavSection,
   type RemindersState,
@@ -100,6 +106,7 @@ function createEmptySnapshot(todayKey: string): TrackerDatabaseSnapshot {
     sundayLogs: {},
     topics: [],
     journals: {},
+    growthEntries: [],
   };
 }
 
@@ -945,6 +952,44 @@ export default function App() {
     showToast('Journal deleted', `${formatShortDate(dateKey)} entry removed.`);
   };
 
+  const handleSaveGrowthEntry = (entry: GrowthEntry) => {
+    const accId = activeAccount.id;
+    setSnapshot((prev) => {
+      const current = prev.growthEntries ?? [];
+      const exists = current.some((g) => g.id === entry.id);
+      const next = exists
+        ? current.map((g) => (g.id === entry.id ? entry : g))
+        : [entry, ...current];
+      next.sort((a, b) => b.periodKey.localeCompare(a.periodKey) || b.updatedAt.localeCompare(a.updatedAt));
+      return { ...prev, growthEntries: next };
+    });
+    putGrowthEntry(accId, entry).catch(() => setStorageAvailable(false));
+    if (isCloudActive && firebaseUser) {
+      saveCloudGrowthEntry(firebaseUser.uid, entry).catch(() =>
+        reportCloudError('save growth entry'),
+      );
+    }
+    showToast(
+      entry.programId === 'pulse-leader' ? 'Leader saved' : 'Growth entry saved',
+      entry.title,
+    );
+  };
+
+  const handleDeleteGrowthEntry = (entryId: string) => {
+    const accId = activeAccount.id;
+    setSnapshot((prev) => ({
+      ...prev,
+      growthEntries: (prev.growthEntries ?? []).filter((g) => g.id !== entryId),
+    }));
+    deleteGrowthEntry(accId, entryId).catch(() => setStorageAvailable(false));
+    if (isCloudActive && firebaseUser) {
+      deleteCloudGrowthEntry(firebaseUser.uid, entryId).catch(() =>
+        reportCloudError('delete growth entry'),
+      );
+    }
+    showToast('Entry deleted');
+  };
+
   const handleUpdateReminders = (reminders: RemindersState) => {
     persistSettings({ ...snapshot.settings, reminders });
   };
@@ -975,6 +1020,8 @@ export default function App() {
           for (const h of incoming.customHabits) mergedHabits.set(h.id, h);
           const mergedTopics = new Map(prev.topics.map((t) => [t.id, t]));
           for (const t of incoming.topics) mergedTopics.set(t.id, t);
+          const mergedGrowth = new Map((prev.growthEntries ?? []).map((g) => [g.id, g]));
+          for (const g of incoming.growthEntries ?? []) mergedGrowth.set(g.id, g);
           return {
             settings: incoming.settings,
             customHabits: Array.from(mergedHabits.values()),
@@ -984,6 +1031,9 @@ export default function App() {
               b.updatedAt.localeCompare(a.updatedAt),
             ),
             journals: { ...prev.journals, ...incoming.journals },
+            growthEntries: Array.from(mergedGrowth.values()).sort(
+              (a, b) => b.periodKey.localeCompare(a.periodKey) || b.updatedAt.localeCompare(a.updatedAt),
+            ),
           };
         });
       }
@@ -1010,6 +1060,9 @@ export default function App() {
         ...snapshot.topics.map((t) => deleteCloudTopic(firebaseUser.uid, t.id).catch(() => {})),
         ...Object.keys(snapshot.journals).map((k) =>
           deleteCloudJournal(firebaseUser.uid, k).catch(() => {}),
+        ),
+        ...(snapshot.growthEntries ?? []).map((g) =>
+          deleteCloudGrowthEntry(firebaseUser.uid, g.id).catch(() => {}),
         ),
       ]);
     }
@@ -1108,6 +1161,16 @@ export default function App() {
           onRestoreDefaultTasks={handleRestoreDefaultSundayTasks}
           onDeleteSundayRecord={handleDeleteSundayLog}
           onResetSunday={handleResetSunday}
+        />
+      )}
+
+      {activeSection === 'growth' && (
+        <GrowthView
+          activeDateKey={activeDateKey}
+          entries={snapshot.growthEntries ?? []}
+          accountName={activeAccount.name}
+          onSaveEntry={handleSaveGrowthEntry}
+          onDeleteEntry={handleDeleteGrowthEntry}
         />
       )}
 

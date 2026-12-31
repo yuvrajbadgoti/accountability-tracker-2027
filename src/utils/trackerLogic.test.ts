@@ -5,6 +5,7 @@ import {
   buildCsvExport,
   buildExportBundle,
   calculatePercentage,
+  computeGrowthProgress,
   computeStatistics,
   createDefaultSettings,
   createEmptyDailyLog,
@@ -18,6 +19,7 @@ import {
   getMonthGridCells,
   getSundayForDateKey,
   sanitizeCustomizations,
+  sanitizeGrowthEntry,
   sanitizeRemindersForCloud,
   sanitizeUrl,
   toggleDailyCheckbox,
@@ -247,4 +249,83 @@ test('per-account customizations override, hide, and add daily and Sunday tasks 
   assert.equal(clamped.tagline.length, 140);
   assert.equal(clamped.customSundayTasks.length, 1);
   assert.equal(clamped.customSundayTasks[0].id, 'ok');
+});
+
+test('growth playbook sanitizes entries, counts by year and leaders, and roundtrips export/import', () => {
+  assert.equal(sanitizeGrowthEntry(null), null);
+  assert.equal(
+    sanitizeGrowthEntry({ id: 'bad', programId: 'unknown', title: 'Nope' }),
+    null,
+  );
+
+  const sanitized = sanitizeGrowthEntry({
+    id: 'g1',
+    programId: 'weekly-win',
+    periodKey: '2027-01-08',
+    title: 'Shipped multi-account mode',
+    notes: 'Zero data leaks across profiles',
+    link: 'javascript:alert(1)',
+    status: 'done',
+  });
+  assert.ok(sanitized);
+  assert.equal(sanitized.link, '');
+  assert.equal(sanitized.periodKey, '2027-01-08');
+
+  const coffee = sanitizeGrowthEntry({
+    id: 'g2',
+    programId: 'mentor-coffee',
+    periodKey: '2027-01',
+    title: 'Maya Patel',
+    notes: 'Asked about staff path',
+    link: 'https://linkedin.com/in/maya',
+    status: 'active',
+  })!;
+  const leader = sanitizeGrowthEntry({
+    id: 'l1',
+    programId: 'pulse-leader',
+    periodKey: '2026-12-31',
+    title: 'Krebs on Security',
+    notes: '',
+    link: 'https://krebsonsecurity.com',
+    status: 'active',
+  })!;
+  const priorYearWin = sanitizeGrowthEntry({
+    id: 'g0',
+    programId: 'weekly-win',
+    periodKey: '2026-12-25',
+    title: 'Finished 2026 sprint',
+    notes: '',
+    link: '',
+    status: 'done',
+  })!;
+
+  const prog2027 = computeGrowthProgress([sanitized, coffee, leader, priorYearWin], '2027');
+  assert.equal(prog2027.byProgram['weekly-win'], 1);
+  assert.equal(prog2027.byProgram['mentor-coffee'], 1);
+  assert.equal(prog2027.leadersCount, 1);
+  assert.equal(prog2027.totalLogged, 2);
+
+  const progAll = computeGrowthProgress([sanitized, coffee, leader, priorYearWin], 'all');
+  assert.equal(progAll.byProgram['weekly-win'], 2);
+  assert.equal(progAll.totalLogged, 3);
+
+  const snapshot = {
+    settings: createDefaultSettings('2027-01-08'),
+    customHabits: [],
+    dailyLogs: {},
+    sundayLogs: {},
+    topics: [],
+    journals: {},
+    growthEntries: [sanitized, coffee, leader],
+  };
+
+  const bundle = buildExportBundle(snapshot);
+  const restored = validateImportBundle(JSON.stringify(bundle));
+  assert.ok(restored);
+  assert.equal(restored.growthEntries?.length, 3);
+
+  const csv = buildCsvExport(snapshot);
+  assert.match(csv, /Growth:weekly-win,2027-01-08/);
+  assert.match(csv, /Growth:mentor-coffee,2027-01/);
+  assert.match(csv, /Growth:pulse-leader,2026-12-31/);
 });

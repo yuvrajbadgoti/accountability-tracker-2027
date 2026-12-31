@@ -2,6 +2,7 @@ export type NavSection =
   | 'dashboard'
   | 'daily'
   | 'sunday'
+  | 'growth'
   | 'topics'
   | 'calendar'
   | 'statistics'
@@ -171,6 +172,192 @@ export interface AppSettings {
   customizations?: AccountCustomizations;
 }
 
+export type GrowthProgramId =
+  | 'weekly-win'
+  | 'linkedin-thought'
+  | 'mentor-coffee'
+  | 'industry-pulse'
+  | 'monthly-build'
+  | 'cold-outreach'
+  | 'weekly-publish'
+  | 'skill-sprint';
+
+export type GrowthEntryKind = GrowthProgramId | 'pulse-leader';
+
+export interface GrowthEntry {
+  id: string;
+  programId: GrowthEntryKind;
+  periodKey: string; // YYYY-MM-DD (weekly/leader) or YYYY-MM (monthly)
+  title: string;
+  notes: string;
+  link: string;
+  status: 'active' | 'done';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GrowthProgramDef {
+  id: GrowthProgramId;
+  index: string;
+  title: string;
+  shortTitle: string;
+  cadence: 'weekly' | 'monthly';
+  cadenceLabel: string;
+  yearlyTarget: number;
+  description: string;
+  titleLabel: string;
+  titlePlaceholder: string;
+  notesLabel: string;
+  notesPlaceholder: string;
+  linkPlaceholder: string;
+  hasStatus?: boolean;
+  activeStatusLabel?: string;
+  doneStatusLabel?: string;
+}
+
+export const GROWTH_PROGRAMS: readonly GrowthProgramDef[] = [
+  {
+    id: 'weekly-win',
+    index: '01',
+    title: 'Your Weekly Wins Archive',
+    shortTitle: 'Weekly Wins',
+    cadence: 'weekly',
+    cadenceLabel: 'Every Friday',
+    yearlyTarget: 52,
+    description:
+      'Every Friday, write down one win from the week. A project you shipped, a skill you learned, a conversation that mattered. By December, you’ll have 52 proof points for your next promotion or job search.',
+    titleLabel: 'Win of the week',
+    titlePlaceholder: 'e.g., Shipped v2 multi-account sync ahead of schedule',
+    notesLabel: 'Why it mattered / proof details',
+    notesPlaceholder: 'Impact, numbers, feedback, or link to evidence…',
+    linkPlaceholder: 'Optional proof link (https://...)',
+  },
+  {
+    id: 'linkedin-thought',
+    index: '02',
+    title: 'LinkedIn Thought Library',
+    shortTitle: 'Thought Library',
+    cadence: 'weekly',
+    cadenceLabel: 'Weekly',
+    yearlyTarget: 52,
+    description:
+      'Once a week, save one industry insight, lesson learned, or observation about your work. Not polished posts. Just raw notes. By Q4, you’ll have a year’s worth of content ideas and a clear POV in your field.',
+    titleLabel: 'Raw idea / insight',
+    titlePlaceholder: 'e.g., Why small daily logs beat big quarterly plans',
+    notesLabel: 'Raw notes',
+    notesPlaceholder: 'Unpolished thoughts, examples, or a sharp takeaway…',
+    linkPlaceholder: 'Optional source URL (https://...)',
+  },
+  {
+    id: 'mentor-coffee',
+    index: '03',
+    title: 'The Monthly Mentor Coffee',
+    shortTitle: 'Mentor Coffee',
+    cadence: 'monthly',
+    cadenceLabel: 'Monthly',
+    yearlyTarget: 12,
+    description:
+      'Once a month, reach out to someone whose career you admire. Ask one thoughtful question. 12 conversations = a network that actually opens doors and a clearer picture of where you’re headed.',
+    titleLabel: 'Person & role',
+    titlePlaceholder: 'e.g., Maya Patel — Staff Security Engineer',
+    notesLabel: 'Question asked & takeaways',
+    notesPlaceholder: 'Your thoughtful question and what you learned from the conversation…',
+    linkPlaceholder: 'Optional LinkedIn / profile URL (https://...)',
+    hasStatus: true,
+    activeStatusLabel: 'Reached out',
+    doneStatusLabel: 'Completed',
+  },
+  {
+    id: 'industry-pulse',
+    index: '04',
+    title: 'The Industry Pulse Tracker',
+    shortTitle: 'Industry Pulse',
+    cadence: 'weekly',
+    cadenceLabel: 'Every Sunday · 15m',
+    yearlyTarget: 52,
+    description:
+      'Pick 5 leaders or publications in your field. Spend 15 minutes every Sunday seeing what they’re talking about. By December, you’ll spot trends before your peers and have informed opinions that make you stand out.',
+    titleLabel: 'Key trend or topic spotted',
+    titlePlaceholder: 'e.g., Shift toward local-first apps and zero-trust defaults',
+    notesLabel: 'Sunday 15-min review notes',
+    notesPlaceholder: 'What your 5 leaders/publications discussed and your take on it…',
+    linkPlaceholder: 'Optional article or post URL (https://...)',
+  },
+  {
+    id: 'monthly-build',
+    index: '05',
+    title: 'Build One Thing Per Month',
+    shortTitle: 'Monthly Build',
+    cadence: 'monthly',
+    cadenceLabel: 'Monthly',
+    yearlyTarget: 12,
+    description:
+      'January through December, ship something every 30 days. A side project, a new process at work, a presentation, a piece of content. 12 months = 12 tangible proof points that you execute, not just plan.',
+    titleLabel: 'What you’re building / shipping',
+    titlePlaceholder: 'e.g., Automated CTF write-up generator CLI',
+    notesLabel: 'Scope, progress & outcome',
+    notesPlaceholder: 'What it solves, milestones hit, and lessons from shipping…',
+    linkPlaceholder: 'Optional repo or live demo URL (https://...)',
+    hasStatus: true,
+    activeStatusLabel: 'Building',
+    doneStatusLabel: 'Shipped',
+  },
+  {
+    id: 'cold-outreach',
+    index: '06',
+    title: 'The Cold Outreach Challenge',
+    shortTitle: 'Cold Outreach',
+    cadence: 'weekly',
+    cadenceLabel: 'Weekly',
+    yearlyTarget: 52,
+    description:
+      'Send one cold email or DM every week to someone you want to learn from or work with. No asks, just value or genuine curiosity. 52 messages = opportunities you never would’ve had by waiting to be discovered.',
+    titleLabel: 'Person & company / context',
+    titlePlaceholder: 'e.g., Sam Lee at Acme — appreciated their eBPF post',
+    notesLabel: 'Message value / follow-up',
+    notesPlaceholder: 'No asks — what insight, compliment, or genuine question you shared…',
+    linkPlaceholder: 'Optional profile / email reference URL',
+    hasStatus: true,
+    activeStatusLabel: 'Sent',
+    doneStatusLabel: 'Replied',
+  },
+  {
+    id: 'weekly-publish',
+    index: '07',
+    title: 'Publish Your Work Weekly',
+    shortTitle: 'Weekly Publish',
+    cadence: 'weekly',
+    cadenceLabel: 'Weekly',
+    yearlyTarget: 52,
+    description:
+      'Every week, share something publicly. A LinkedIn post, a project update, a lesson learned, a portfolio piece. 52 posts = visibility, credibility, and inbound opportunities you can’t get by staying quiet.',
+    titleLabel: 'Published piece title',
+    titlePlaceholder: 'e.g., LinkedIn post: 3 lessons from solving 20 CTFs',
+    notesLabel: 'Summary & response',
+    notesPlaceholder: 'Platform, angle used, and any notable comments or inbound leads…',
+    linkPlaceholder: 'Published post URL (https://...)',
+  },
+  {
+    id: 'skill-sprint',
+    index: '08',
+    title: 'The Monthly Skill Sprint',
+    shortTitle: 'Skill Sprint',
+    cadence: 'monthly',
+    cadenceLabel: 'Monthly · 30 days',
+    yearlyTarget: 12,
+    description:
+      'Pick one skill gap that’s holding you back. Spend 30 days closing it by taking a course, building a project, practicing daily. 12 months = 12 new capabilities that completely change what you’re qualified for.',
+    titleLabel: 'Skill gap target',
+    titlePlaceholder: 'e.g., Kubernetes security & network policies',
+    notesLabel: '30-day plan & practice log',
+    notesPlaceholder: 'Course, mini-project, daily drills, and proof of completion…',
+    linkPlaceholder: 'Optional course or project URL (https://...)',
+    hasStatus: true,
+    activeStatusLabel: 'In progress',
+    doneStatusLabel: 'Completed',
+  },
+] as const;
+
 export interface TrackerDatabaseSnapshot {
   settings: AppSettings;
   customHabits: CustomHabit[];
@@ -178,6 +365,7 @@ export interface TrackerDatabaseSnapshot {
   sundayLogs: Record<string, SundayLogRecord>;
   topics: TopicItem[];
   journals: Record<string, JournalEntry>;
+  growthEntries?: GrowthEntry[];
 }
 
 export interface ExportBundle {

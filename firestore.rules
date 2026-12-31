@@ -212,6 +212,31 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidGrowthEntry(data, userId, entryId) {
+      return data.keys().hasAll(['ownerId', 'id', 'programId', 'periodKey', 'title', 'notes', 'link', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'id', 'programId', 'periodKey', 'title', 'notes', 'link', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.id)
+        && data.id == entryId
+        && data.programId in [
+          'weekly-win', 'linkedin-thought', 'mentor-coffee', 'industry-pulse',
+          'monthly-build', 'cold-outreach', 'weekly-publish', 'skill-sprint',
+          'pulse-leader'
+        ]
+        && data.periodKey is string
+        && data.periodKey.size() >= 7
+        && data.periodKey.size() <= 10
+        && data.periodKey.matches('^\\d{4}-\\d{2}(-\\d{2})?$')
+        && isValidStringLen(data.title, 1, 180)
+        && isValidStringLen(data.notes, 0, 2000)
+        && isValidStringLen(data.link, 0, 500)
+        && data.status in ['active', 'done']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
     match /users/{userId} {
       // Strictly owner-only PII isolation; no collection list allowed.
@@ -395,6 +420,37 @@ service cloud.firestore {
         allow delete: if isVerifiedOwner(userId)
           && isValidId(userId)
           && isValidDateKey(dateKey)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      match /growthEntries/{entryId} {
+        allow get: if isValidId(userId) && isValidId(entryId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(entryId)
+          && isValidGrowthEntry(incoming(), userId, entryId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasValidParentUser(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(entryId)
+          && isValidGrowthEntry(incoming(), userId, entryId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['programId', 'periodKey', 'title', 'notes', 'link', 'status', 'updatedAt'])
+          );
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(entryId)
           && existing().ownerId == request.auth.uid;
       }
     }

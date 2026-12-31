@@ -2,6 +2,7 @@ import {
   ALL_SUNDAY_TASK_IDS,
   CORE_DAILY_HABITS,
   DEFAULT_REMINDERS,
+  GROWTH_PROGRAMS,
   SUNDAY_CATEGORIES,
   type AccountCustomizations,
   type AppSettings,
@@ -10,6 +11,9 @@ import {
   type DailyLogRecord,
   type DayCompletionStatus,
   type ExportBundle,
+  type GrowthEntry,
+  type GrowthEntryKind,
+  type GrowthProgramId,
   type JournalEntry,
   type StatsTimeframe,
   type SundayCategoryDef,
@@ -637,7 +641,13 @@ export function validateImportBundle(rawText: string): TrackerDatabaseSnapshot |
       }
     }
 
-    return { settings, customHabits, dailyLogs, sundayLogs, topics, journals };
+    const growthEntries: GrowthEntry[] = Array.isArray(data.growthEntries)
+      ? data.growthEntries
+          .map((raw) => sanitizeGrowthEntry(raw))
+          .filter((g): g is GrowthEntry => g !== null)
+      : [];
+
+    return { settings, customHabits, dailyLogs, sundayLogs, topics, journals, growthEntries };
   } catch {
     return null;
   }
@@ -733,6 +743,18 @@ export function buildCsvExport(snapshot: TrackerDatabaseSnapshot): string {
       .filter(Boolean)
       .join(' | ');
     rows.push(['Journal', j.dateKey, '', '', '', '', '', body].map(escapeCsvCell).join(','));
+  }
+
+  const sortedGrowth = [...(snapshot.growthEntries ?? [])].sort((a, b) =>
+    b.periodKey.localeCompare(a.periodKey),
+  );
+  for (const g of sortedGrowth) {
+    const details = [g.title, g.notes, g.link].filter(Boolean).join(' | ');
+    rows.push(
+      [`Growth:${g.programId}`, g.periodKey, g.status === 'done' ? 1 : 0, 1, '', '', g.status, details]
+        .map(escapeCsvCell)
+        .join(','),
+    );
   }
 
   return rows.join('\n');
@@ -853,4 +875,81 @@ export function sanitizeCustomizations(raw?: Partial<AccountCustomizations> | nu
   };
 }
 
+const VALID_GROWTH_KINDS: readonly GrowthEntryKind[] = [
+  'weekly-win',
+  'linkedin-thought',
+  'mentor-coffee',
+  'industry-pulse',
+  'monthly-build',
+  'cold-outreach',
+  'weekly-publish',
+  'skill-sprint',
+  'pulse-leader',
+];
 
+export function sanitizeGrowthEntry(raw: unknown): GrowthEntry | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const id = typeof obj.id === 'string' ? obj.id.trim().slice(0, 128) : '';
+  const title = typeof obj.title === 'string' ? obj.title.trim().slice(0, 180) : '';
+  const programId = obj.programId as GrowthEntryKind;
+  if (!id || !title || !VALID_GROWTH_KINDS.includes(programId)) return null;
+
+  const rawPeriod = typeof obj.periodKey === 'string' ? obj.periodKey.trim() : '';
+  const periodKey = /^\d{4}-\d{2}(-\d{2})?$/.test(rawPeriod)
+    ? rawPeriod
+    : formatDateKey(new Date());
+
+  const nowIso = new Date().toISOString();
+  return {
+    id,
+    programId,
+    periodKey,
+    title,
+    notes: typeof obj.notes === 'string' ? obj.notes.slice(0, 2000) : '',
+    link: typeof obj.link === 'string' ? (sanitizeUrl(obj.link) ?? '') : '',
+    status: obj.status === 'done' ? 'done' : 'active',
+    createdAt: typeof obj.createdAt === 'string' ? obj.createdAt : nowIso,
+    updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : nowIso,
+  };
+}
+
+export function computeGrowthProgress(
+  entries: readonly GrowthEntry[],
+  year: string,
+): {
+  byProgram: Record<GrowthProgramId, number>;
+  leadersCount: number;
+  totalLogged: number;
+} {
+  const byProgram: Record<GrowthProgramId, number> = {
+    'weekly-win': 0,
+    'linkedin-thought': 0,
+    'mentor-coffee': 0,
+    'industry-pulse': 0,
+    'monthly-build': 0,
+    'cold-outreach': 0,
+    'weekly-publish': 0,
+    'skill-sprint': 0,
+  };
+  let leadersCount = 0;
+  let totalLogged = 0;
+
+  for (const entry of entries) {
+    if (entry.programId === 'pulse-leader') {
+      leadersCount += 1;
+      continue;
+    }
+    if (year !== 'all' && !entry.periodKey.startsWith(year)) continue;
+    if (entry.programId in byProgram) {
+      byProgram[entry.programId as GrowthProgramId] += 1;
+      totalLogged += 1;
+    }
+  }
+
+  return { byProgram, leadersCount, totalLogged };
+}
+
+export function getGrowthProgramDef(id: GrowthProgramId) {
+  return GROWTH_PROGRAMS.find((p) => p.id === id) ?? GROWTH_PROGRAMS[0];
+}

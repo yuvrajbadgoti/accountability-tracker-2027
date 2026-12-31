@@ -12,6 +12,7 @@ import {
   Settings,
   Sun,
   SunMedium,
+  TrendingUp,
   X,
 } from 'lucide-react';
 import type { NavSection, ThemeMode, TrackerAccount } from '../types/tracker';
@@ -39,6 +40,7 @@ const NAV_ITEMS: {
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, mobilePrimary: true },
   { id: 'daily', label: 'Daily', icon: CheckSquare, mobilePrimary: true },
   { id: 'sunday', label: 'Sunday', icon: SunMedium, mobilePrimary: true },
+  { id: 'growth', label: 'Growth', icon: TrendingUp },
   { id: 'topics', label: 'Topics', icon: Compass },
   { id: 'calendar', label: 'Calendar', icon: Calendar, mobilePrimary: true },
   { id: 'statistics', label: 'Statistics', icon: BarChart3 },

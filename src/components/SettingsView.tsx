@@ -215,11 +215,13 @@ export function SettingsView({
   const habitsCount = snapshot.customHabits.filter((h) => !h.archived).length;
   const topicsCount = snapshot.topics.length;
   const journalCount = Object.keys(snapshot.journals).length;
+  const growthCount = (snapshot.growthEntries ?? []).length;
 
   const pendingDailyCount = pendingImport ? Object.keys(pendingImport.dailyLogs).length : 0;
   const pendingSundayCount = pendingImport ? Object.keys(pendingImport.sundayLogs).length : 0;
   const pendingTopicsCount = pendingImport ? pendingImport.topics.length : 0;
   const pendingJournalsCount = pendingImport ? Object.keys(pendingImport.journals).length : 0;
+  const pendingGrowthCount = pendingImport ? (pendingImport.growthEntries ?? []).length : 0;
 
   return (
     <div className="space-y-6">
@@ -441,13 +443,14 @@ export function SettingsView({
           </p>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           {[
             { label: 'Daily logs', value: dailyCount },
             { label: 'Sunday logs', value: sundayCount },
             { label: 'Custom habits', value: habitsCount },
             { label: 'Topics', value: topicsCount },
             { label: 'Journals', value: journalCount },
+            { label: 'Growth entries', value: growthCount },
           ].map((stat) => (
             <div
               key={stat.label}
@@ -507,7 +510,7 @@ export function SettingsView({
               Clear data for {activeAccount.name}
             </div>
             <p className="text-xs text-[#616763] dark:text-[#969d98]">
-              Removes habits, daily logs, Sunday reviews, topics, and journal entries for this account only. Other accounts stay untouched.
+              Removes habits, daily logs, Sunday reviews, growth entries, topics, and journal entries for this account only. Other accounts stay untouched.
             </p>
           </div>
           <button
@@ -536,8 +539,8 @@ export function SettingsView({
               </h2>
               <p className="text-xs text-[#5c625e] dark:text-[#a2a8a4] leading-relaxed">
                 Found {pendingDailyCount} daily logs · {pendingSundayCount} Sunday logs ·{' '}
-                {pendingTopicsCount} topics · {pendingJournalsCount} journal entries. Choose how to
-                apply this backup:
+                {pendingTopicsCount} topics · {pendingJournalsCount} journal entries ·{' '}
+                {pendingGrowthCount} growth entries. Choose how to apply this backup:
               </p>
             </div>
 
@@ -606,7 +609,7 @@ export function SettingsView({
       <ConfirmDialog
         open={confirmClearOpen}
         title="Delete all local data?"
-        description="This permanently removes all daily checklists, Sunday reviews, custom habits, research topics, and journal entries stored in IndexedDB. Export a JSON backup first if you want to keep a copy."
+        description="This permanently removes all daily checklists, Sunday reviews, growth entries, custom habits, research topics, and journal entries stored in IndexedDB. Export a JSON backup first if you want to keep a copy."
         confirmLabel="Delete everything"
         danger
         onConfirm={handleConfirmClear}

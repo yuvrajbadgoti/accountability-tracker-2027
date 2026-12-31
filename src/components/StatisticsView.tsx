@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import type { StatsTimeframe, TrackerDatabaseSnapshot } from '../types/tracker';
-import { computeStatistics } from '../utils/trackerLogic';
+import { GROWTH_PROGRAMS, type StatsTimeframe, type TrackerDatabaseSnapshot } from '../types/tracker';
+import { calculatePercentage, computeGrowthProgress, computeStatistics } from '../utils/trackerLogic';
 
 interface StatisticsViewProps {
   referenceDateKey: string;
@@ -16,6 +16,8 @@ const TIMEFRAMES: { id: StatsTimeframe; label: string }[] = [
 export function StatisticsView({ referenceDateKey, snapshot }: StatisticsViewProps) {
   const [timeframe, setTimeframe] = useState<StatsTimeframe>('year');
   const stats = computeStatistics(snapshot, referenceDateKey, timeframe);
+  const growthYear = timeframe === 'all' ? 'all' : referenceDateKey.slice(0, 4);
+  const growthProgress = computeGrowthProgress(snapshot.growthEntries ?? [], growthYear);
 
   const metrics = [
     { label: 'Books read', value: stats.booksRead },
@@ -198,6 +200,56 @@ export function StatisticsView({ referenceDateKey, snapshot }: StatisticsViewPro
           </div>
         </section>
       </div>
+
+      {/* Growth Playbook Summary */}
+      <section className="bg-white dark:bg-[#141715] border border-[#e0e3de] dark:border-[#242926] rounded-xl p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold">
+              {growthYear === 'all' ? 'Growth playbook (All time)' : `${growthYear} Growth playbook`}
+            </h2>
+            <p className="text-xs text-[#616763] dark:text-[#969d98]">
+              {growthProgress.totalLogged} proof points logged across 8 career trackers ·{' '}
+              {growthProgress.leadersCount}/5 Industry Pulse leaders selected
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {GROWTH_PROGRAMS.map((p) => {
+            const count = growthProgress.byProgram[p.id];
+            const pct = calculatePercentage(count, p.yearlyTarget);
+            return (
+              <div
+                key={p.id}
+                className="rounded-lg bg-[#f4f5f4] dark:bg-[#0e100f] border border-[#e6e8e4] dark:border-[#202522] p-3 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-1 text-[11px] text-[#616763] dark:text-[#969d98]">
+                  <span className="font-mono text-[#15803d] dark:text-[#4ade80]">{p.index}</span>
+                  <span>
+                    {p.id === 'industry-pulse' ? `${growthProgress.leadersCount}/5 leaders` : p.cadenceLabel}
+                  </span>
+                </div>
+                <div className="text-xs font-semibold truncate">{p.shortTitle}</div>
+                <div className="flex items-baseline justify-between gap-1">
+                  <span className="font-mono text-base font-semibold tabular-nums">
+                    {count}/{p.yearlyTarget}
+                  </span>
+                  <span className="font-mono text-[10px] tabular-nums text-[#616763] dark:text-[#969d98]">
+                    {pct}%
+                  </span>
+                </div>
+                <div className="h-1.5 w-full bg-[#e0e3de] dark:bg-[#222824] rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-[#16a34a] dark:bg-[#22c55e] rounded-full"
+                    style={{ width: `${count > 0 ? Math.max(4, pct) : 0}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
     </div>
   );
 }
