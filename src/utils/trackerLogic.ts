@@ -2,6 +2,8 @@ import {
   ALL_SUNDAY_TASK_IDS,
   CORE_DAILY_HABITS,
   DEFAULT_REMINDERS,
+  SUNDAY_CATEGORIES,
+  type AccountCustomizations,
   type AppSettings,
   type CustomHabit,
   type DailyHabitDef,
@@ -10,8 +12,9 @@ import {
   type ExportBundle,
   type JournalEntry,
   type StatsTimeframe,
+  type SundayCategoryDef,
+  type SundayCategoryKey,
   type SundayLogRecord,
-  type SundayTaskId,
   type TopicItem,
   type TrackerDatabaseSnapshot,
 } from '../types/tracker';
@@ -130,10 +133,35 @@ export function getMonthDateKeys(year: number, monthIndex: number): string[] {
   return keys;
 }
 
+export function createDefaultCustomizations(): AccountCustomizations {
+  return {
+    tagline: '',
+    hiddenCoreHabitIds: [],
+    coreHabitOverrides: {},
+    hiddenSundayTaskIds: [],
+    sundayTaskOverrides: {},
+    customSundayTasks: [],
+  };
+}
+
 export function getActiveHabitsForDate(
   customHabits: readonly CustomHabit[],
   dateKey: string,
+  customizations?: AccountCustomizations,
 ): DailyHabitDef[] {
+  const hidden = new Set(customizations?.hiddenCoreHabitIds ?? []);
+  const overrides = customizations?.coreHabitOverrides ?? {};
+
+  const core: DailyHabitDef[] = CORE_DAILY_HABITS.filter((h) => !hidden.has(h.id)).map((h) => {
+    const ov = overrides[h.id];
+    return {
+      ...h,
+      label: ov?.label?.trim() || h.label,
+      category: ov?.category?.trim() || h.category,
+      notePlaceholder: ov?.notePlaceholder?.trim() || h.notePlaceholder,
+    };
+  });
+
   const activeCustom: DailyHabitDef[] = customHabits
     .filter((h) => !h.archived && h.createdAt <= dateKey)
     .map((h) => ({
@@ -143,7 +171,41 @@ export function getActiveHabitsForDate(
       notePlaceholder: 'Add a quick note for this habit',
       isCore: false,
     }));
-  return [...CORE_DAILY_HABITS, ...activeCustom];
+  return [...core, ...activeCustom];
+}
+
+export function getActiveSundayCategories(
+  customizations?: AccountCustomizations,
+): SundayCategoryDef[] {
+  const hidden = new Set(customizations?.hiddenSundayTaskIds ?? []);
+  const overrides = customizations?.sundayTaskOverrides ?? {};
+  const customTasks = customizations?.customSundayTasks ?? [];
+
+  return SUNDAY_CATEGORIES.map((cat) => {
+    const coreTasks = cat.tasks
+      .filter((t) => !hidden.has(t.id))
+      .map((t) => ({
+        ...t,
+        label: overrides[t.id]?.trim() || t.label,
+        isCustom: false,
+      }));
+    const addedTasks = customTasks
+      .filter((ct) => ct.category === cat.key)
+      .map((ct) => ({
+        id: ct.id,
+        label: ct.label,
+        category: ct.category,
+        isCustom: true,
+      }));
+    return {
+      ...cat,
+      tasks: [...coreTasks, ...addedTasks],
+    };
+  });
+}
+
+export function getAllActiveSundayTaskIds(customizations?: AccountCustomizations): string[] {
+  return getActiveSundayCategories(customizations).flatMap((c) => c.tasks.map((t) => t.id));
 }
 
 export function createEmptyDailyLog(dateKey: string, totalTasks = CORE_DAILY_HABITS.length): DailyLogRecord {
@@ -189,6 +251,7 @@ export function createDefaultSettings(todayKey: string): AppSettings {
       evening: { ...DEFAULT_REMINDERS.evening },
     },
     lastReminderFired: {},
+    customizations: createDefaultCustomizations(),
   };
 }
 
@@ -207,7 +270,7 @@ export function toggleDailyCheckbox(
   return {
     ...log,
     completedIds: Array.from(next),
-    totalTasks: Math.max(CORE_DAILY_HABITS.length, totalTasks),
+    totalTasks: Math.max(1, totalTasks),
     updatedAt: new Date().toISOString(),
   };
 }
@@ -222,16 +285,21 @@ export function updateLinkedinMessages(log: DailyLogRecord, nextValue: number): 
   };
 }
 
-export function toggleSundayCheckbox(log: SundayLogRecord, taskId: SundayTaskId): SundayLogRecord {
+export function toggleSundayCheckbox(
+  log: SundayLogRecord,
+  taskId: string,
+  allowedIds?: readonly string[],
+): SundayLogRecord {
   const next = new Set(log.completedIds);
   if (next.has(taskId)) {
     next.delete(taskId);
   } else {
     next.add(taskId);
   }
+  const filterList = allowedIds ?? [...ALL_SUNDAY_TASK_IDS, taskId];
   return {
     ...log,
-    completedIds: Array.from(next).filter((id) => ALL_SUNDAY_TASK_IDS.includes(id)),
+    completedIds: Array.from(next).filter((id) => filterList.includes(id) || id.startsWith('sun_custom_')),
     updatedAt: new Date().toISOString(),
   };
 }
@@ -495,6 +563,7 @@ export function validateImportBundle(rawText: string): TrackerDatabaseSnapshot |
         data.settings?.lastReminderFired && typeof data.settings.lastReminderFired === 'object'
           ? data.settings.lastReminderFired
           : {},
+      customizations: sanitizeCustomizations(data.settings?.customizations),
     };
 
     const customHabits: CustomHabit[] = Array.isArray(data.customHabits)
@@ -510,7 +579,7 @@ export function validateImportBundle(rawText: string): TrackerDatabaseSnapshot |
         dailyLogs[key] = {
           dateKey: key,
           completedIds: Array.isArray(val.completedIds) ? val.completedIds.map(String) : [],
-          totalTasks: typeof val.totalTasks === 'number' ? val.totalTasks : CORE_DAILY_HABITS.length,
+          totalTasks: typeof val.totalTasks === 'number' ? Math.max(1, val.totalTasks) : CORE_DAILY_HABITS.length,
           linkedinMessages: typeof val.linkedinMessages === 'number' ? val.linkedinMessages : 0,
           notes: val.notes && typeof val.notes === 'object' ? val.notes : {},
           updatedAt: typeof val.updatedAt === 'string' ? val.updatedAt : new Date().toISOString(),
@@ -524,9 +593,7 @@ export function validateImportBundle(rawText: string): TrackerDatabaseSnapshot |
         if (!isValidDateKey(key) || !val || typeof val !== 'object') continue;
         sundayLogs[key] = {
           weekKey: key,
-          completedIds: Array.isArray(val.completedIds)
-            ? (val.completedIds.filter((id) => ALL_SUNDAY_TASK_IDS.includes(id as SundayTaskId)) as SundayTaskId[])
-            : [],
+          completedIds: Array.isArray(val.completedIds) ? val.completedIds.map(String) : [],
           notes: {
             content: String(val.notes?.content ?? ''),
             research: String(val.notes?.research ?? ''),
@@ -726,4 +793,64 @@ export function sanitizeRemindersForCloud(
     },
   };
 }
+
+export function sanitizeCustomizations(raw?: Partial<AccountCustomizations> | null): AccountCustomizations {
+  const base = createDefaultCustomizations();
+  if (!raw || typeof raw !== 'object') return base;
+
+  const validCategories: SundayCategoryKey[] = ['content', 'research', 'development'];
+
+  const coreHabitOverrides: AccountCustomizations['coreHabitOverrides'] = {};
+  if (raw.coreHabitOverrides && typeof raw.coreHabitOverrides === 'object') {
+    for (const [k, v] of Object.entries(raw.coreHabitOverrides).slice(0, 20)) {
+      if (!v || typeof v !== 'object') continue;
+      coreHabitOverrides[k.slice(0, 64)] = {
+        ...(typeof v.label === 'string' && v.label.trim() ? { label: v.label.trim().slice(0, 140) } : {}),
+        ...(typeof v.category === 'string' && v.category.trim() ? { category: v.category.trim().slice(0, 40) } : {}),
+        ...(typeof v.notePlaceholder === 'string' ? { notePlaceholder: v.notePlaceholder.trim().slice(0, 140) } : {}),
+      };
+    }
+  }
+
+  const sundayTaskOverrides: Record<string, string> = {};
+  if (raw.sundayTaskOverrides && typeof raw.sundayTaskOverrides === 'object') {
+    for (const [k, v] of Object.entries(raw.sundayTaskOverrides).slice(0, 30)) {
+      if (typeof v === 'string' && v.trim()) {
+        sundayTaskOverrides[k.slice(0, 64)] = v.trim().slice(0, 140);
+      }
+    }
+  }
+
+  const customSundayTasks: AccountCustomizations['customSundayTasks'] = Array.isArray(raw.customSundayTasks)
+    ? raw.customSundayTasks
+        .filter(
+          (ct) =>
+            ct &&
+            typeof ct.id === 'string' &&
+            typeof ct.label === 'string' &&
+            ct.label.trim() &&
+            validCategories.includes(ct.category),
+        )
+        .slice(0, 30)
+        .map((ct) => ({
+          id: ct.id.slice(0, 128),
+          category: ct.category,
+          label: ct.label.trim().slice(0, 140),
+        }))
+    : [];
+
+  return {
+    tagline: typeof raw.tagline === 'string' ? raw.tagline.trim().slice(0, 140) : '',
+    hiddenCoreHabitIds: Array.isArray(raw.hiddenCoreHabitIds)
+      ? Array.from(new Set(raw.hiddenCoreHabitIds.map((id) => String(id).slice(0, 64)))).slice(0, 20)
+      : [],
+    coreHabitOverrides,
+    hiddenSundayTaskIds: Array.isArray(raw.hiddenSundayTaskIds)
+      ? Array.from(new Set(raw.hiddenSundayTaskIds.map((id) => String(id).slice(0, 64)))).slice(0, 30)
+      : [],
+    sundayTaskOverrides,
+    customSundayTasks,
+  };
+}
+
 

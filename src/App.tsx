@@ -17,6 +17,7 @@ import {
   deleteDailyLog,
   deleteJournal,
   deleteLocalAccount,
+  deleteSundayLog,
   deleteTopic,
   getActiveAccountId,
   importTrackerSnapshot,
@@ -35,6 +36,7 @@ import { auth, googleProvider, testConnection } from './firebase';
 import {
   deleteCloudDailyLog,
   deleteCloudJournal,
+  deleteCloudSundayLog,
   deleteCloudTopic,
   loadCloudSnapshot,
   saveCloudCustomHabit,
@@ -47,17 +49,18 @@ import {
 } from './services/cloudSync';
 import {
   ACCOUNT_COLORS,
-  ALL_SUNDAY_TASK_IDS,
   DEFAULT_ACCOUNT_ID,
+  type AccountCustomizations,
   type AppSettings,
   type CustomHabit,
+  type DailyHabitDef,
   type DailyLogRecord,
   type JournalEntry,
   type NavSection,
   type RemindersState,
   type SundayCategoryKey,
   type SundayLogRecord,
-  type SundayTaskId,
+  type SundayTaskDef,
   type ThemeMode,
   type TopicItem,
   type TrackerAccount,
@@ -65,6 +68,7 @@ import {
 } from './types/tracker';
 import {
   addDays,
+  createDefaultCustomizations,
   createDefaultSettings,
   createEmptyDailyLog,
   createEmptySundayLog,
@@ -72,7 +76,9 @@ import {
   formatShortDate,
   generateId,
   getActiveHabitsForDate,
+  getAllActiveSundayTaskIds,
   getSundayForDateKey,
+  sanitizeCustomizations,
   toggleDailyCheckbox,
   toggleSundayCheckbox,
   updateLinkedinMessages,
@@ -396,11 +402,15 @@ export default function App() {
     }
   };
 
-  const handleRenameLocalAccount = async (account: TrackerAccount, newName: string) => {
-    const updated: TrackerAccount = { ...account, name: newName };
+  const handleUpdateLocalAccount = async (
+    account: TrackerAccount,
+    newName: string,
+    newColor: string,
+  ) => {
+    const updated: TrackerAccount = { ...account, name: newName, color: newColor };
     setLocalAccounts((prev) => prev.map((a) => (a.id === account.id ? updated : a)));
     await updateLocalAccount(updated).catch(() => setStorageAvailable(false));
-    showToast('Account renamed', `Updated to "${newName}".`);
+    showToast('Account updated', `Saved profile for "${newName}".`);
   };
 
   const handleDeleteLocalAccount = async (account: TrackerAccount) => {
@@ -480,19 +490,46 @@ export default function App() {
     }
   };
 
+  const customizations: AccountCustomizations = useMemo(
+    () => sanitizeCustomizations(snapshot.settings.customizations ?? createDefaultCustomizations()),
+    [snapshot.settings.customizations],
+  );
+
   const activeDateKey = snapshot.settings.activeDateKey || todayKey;
   const activeHabits = useMemo(
-    () => getActiveHabitsForDate(snapshot.customHabits, activeDateKey),
-    [snapshot.customHabits, activeDateKey],
+    () => getActiveHabitsForDate(snapshot.customHabits, activeDateKey, customizations),
+    [snapshot.customHabits, activeDateKey, customizations],
   );
+  const activeSundayIds = useMemo(
+    () => getAllActiveSundayTaskIds(customizations),
+    [customizations],
+  );
+
   const currentDailyLog: DailyLogRecord =
     snapshot.dailyLogs[activeDateKey] ?? createEmptyDailyLog(activeDateKey, activeHabits.length);
   const currentSundayLog: SundayLogRecord =
     snapshot.sundayLogs[selectedWeekKey] ?? createEmptySundayLog(selectedWeekKey);
 
-  const dailyTotalCount = Math.max(activeHabits.length, currentDailyLog.totalTasks);
-  const dailyCounterLabel = `${currentDailyLog.completedIds.length}/${dailyTotalCount}`;
-  const sundayCounterLabel = `${currentSundayLog.completedIds.length}/${ALL_SUNDAY_TASK_IDS.length}`;
+  const activeDailyDoneCount = activeHabits.filter((h) =>
+    currentDailyLog.completedIds.includes(h.id),
+  ).length;
+  const dailyCounterLabel = `${activeDailyDoneCount}/${activeHabits.length}`;
+  const activeSundayDoneCount = activeSundayIds.filter((id) =>
+    currentSundayLog.completedIds.includes(id),
+  ).length;
+  const sundayCounterLabel = `${activeSundayDoneCount}/${activeSundayIds.length}`;
+
+  const updateCustomizations = (
+    updater: (curr: AccountCustomizations) => AccountCustomizations,
+  ) => {
+    const next = sanitizeCustomizations(updater(customizations));
+    persistSettings({ ...snapshot.settings, customizations: next });
+  };
+
+  const handleSaveTagline = (tagline: string) => {
+    updateCustomizations((curr) => ({ ...curr, tagline }));
+    showToast('Goal saved', `Updated personal goal for ${activeAccount.name}.`);
+  };
 
   const handleSetTheme = (theme: ThemeMode) => {
     persistSettings({ ...snapshot.settings, theme });
@@ -542,10 +579,16 @@ export default function App() {
   const handleSaveDailyNote = (habitId: string, note: string) => {
     const base =
       snapshot.dailyLogs[activeDateKey] ?? createEmptyDailyLog(activeDateKey, activeHabits.length);
+    const nextNotes = { ...base.notes };
+    if (note.trim() === '') {
+      delete nextNotes[habitId];
+    } else {
+      nextNotes[habitId] = note;
+    }
     const updated: DailyLogRecord = {
       ...base,
       totalTasks: Math.max(base.totalTasks, activeHabits.length),
-      notes: { ...base.notes, [habitId]: note },
+      notes: nextNotes,
       updatedAt: new Date().toISOString(),
     };
     const accId = activeAccount.id;
@@ -559,6 +602,11 @@ export default function App() {
     }
   };
 
+  const handleDeleteDailyNote = (habitId: string) => {
+    handleSaveDailyNote(habitId, '');
+    showToast('Note deleted', `Removed note for ${formatShortDate(activeDateKey)}.`);
+  };
+
   const handleAddCustomHabit = (label: string, category: string) => {
     const newHabit: CustomHabit = {
       id: generateId('habit'),
@@ -568,7 +616,7 @@ export default function App() {
       archived: false,
     };
     const nextHabits = [...snapshot.customHabits, newHabit];
-    const nextTotal = getActiveHabitsForDate(nextHabits, activeDateKey).length;
+    const nextTotal = getActiveHabitsForDate(nextHabits, activeDateKey, customizations).length;
     const existingLog = snapshot.dailyLogs[activeDateKey];
     const updatedLog: DailyLogRecord | null = existingLog
       ? { ...existingLog, totalTasks: Math.max(existingLog.totalTasks, nextTotal) }
@@ -595,6 +643,55 @@ export default function App() {
       }
     }
     showToast('Habit added', `"${label}" added starting ${formatShortDate(activeDateKey)}.`);
+  };
+
+  const handleEditHabit = (habit: DailyHabitDef, label: string, category: string) => {
+    if (habit.isCore) {
+      updateCustomizations((curr) => ({
+        ...curr,
+        coreHabitOverrides: {
+          ...curr.coreHabitOverrides,
+          [habit.id]: { label, category },
+        },
+      }));
+      showToast('Habit updated', `Saved "${label}" for ${activeAccount.name}.`);
+      return;
+    }
+
+    const target = snapshot.customHabits.find((h) => h.id === habit.id);
+    if (!target) return;
+    const updated: CustomHabit = { ...target, label, category };
+    const accId = activeAccount.id;
+    setSnapshot((prev) => ({
+      ...prev,
+      customHabits: prev.customHabits.map((h) => (h.id === habit.id ? updated : h)),
+    }));
+    putCustomHabit(accId, updated).catch(() => setStorageAvailable(false));
+    if (isCloudActive && firebaseUser) {
+      saveCloudCustomHabit(firebaseUser.uid, updated).catch(() =>
+        reportCloudError('update custom habit'),
+      );
+    }
+    showToast('Habit updated', `Saved "${label}".`);
+  };
+
+  const handleHideCoreHabit = (habitId: string) => {
+    updateCustomizations((curr) => ({
+      ...curr,
+      hiddenCoreHabitIds: curr.hiddenCoreHabitIds.includes(habitId)
+        ? curr.hiddenCoreHabitIds
+        : [...curr.hiddenCoreHabitIds, habitId],
+    }));
+    showToast('Habit hidden', `Removed from ${activeAccount.name}'s checklist.`);
+  };
+
+  const handleRestoreDefaultDailyHabits = () => {
+    updateCustomizations((curr) => ({
+      ...curr,
+      hiddenCoreHabitIds: [],
+      coreHabitOverrides: {},
+    }));
+    showToast('Defaults restored', 'Original 6 daily habits restored for this account.');
   };
 
   const handleArchiveCustomHabit = (habitId: string) => {
@@ -643,9 +740,9 @@ export default function App() {
     showToast('Day cleared', `${formatShortDate(activeDateKey)} checklist was cleared.`);
   };
 
-  const handleToggleSundayTask = (taskId: SundayTaskId) => {
+  const handleToggleSundayTask = (taskId: string) => {
     const base = snapshot.sundayLogs[selectedWeekKey] ?? createEmptySundayLog(selectedWeekKey);
-    const updated = toggleSundayCheckbox(base, taskId);
+    const updated = toggleSundayCheckbox(base, taskId, activeSundayIds);
     const accId = activeAccount.id;
     setSnapshot((prev) => ({
       ...prev,
@@ -677,6 +774,84 @@ export default function App() {
         reportCloudError('save Sunday note'),
       );
     }
+  };
+
+  const handleDeleteSundayNote = (category: SundayCategoryKey) => {
+    handleSaveSundayNote(category, '');
+    showToast('Note deleted', `Removed ${category} notes for ${formatShortDate(selectedWeekKey)}.`);
+  };
+
+  const handleAddCustomSundayTask = (category: SundayCategoryKey, label: string) => {
+    const taskId = generateId('sun_custom');
+    updateCustomizations((curr) => ({
+      ...curr,
+      customSundayTasks: [...curr.customSundayTasks, { id: taskId, category, label }],
+    }));
+    showToast('Task added', `"${label}" added to Sunday commitments.`);
+  };
+
+  const handleEditSundayTask = (task: SundayTaskDef, label: string) => {
+    if (task.isCustom) {
+      updateCustomizations((curr) => ({
+        ...curr,
+        customSundayTasks: curr.customSundayTasks.map((t) =>
+          t.id === task.id ? { ...t, label } : t,
+        ),
+      }));
+    } else {
+      updateCustomizations((curr) => ({
+        ...curr,
+        sundayTaskOverrides: {
+          ...curr.sundayTaskOverrides,
+          [task.id]: label,
+        },
+      }));
+    }
+    showToast('Task updated', `Saved "${label}".`);
+  };
+
+  const handleDeleteSundayTask = (task: SundayTaskDef) => {
+    if (task.isCustom) {
+      updateCustomizations((curr) => ({
+        ...curr,
+        customSundayTasks: curr.customSundayTasks.filter((t) => t.id !== task.id),
+      }));
+      showToast('Task deleted', `"${task.label}" removed.`);
+    } else {
+      updateCustomizations((curr) => ({
+        ...curr,
+        hiddenSundayTaskIds: curr.hiddenSundayTaskIds.includes(task.id)
+          ? curr.hiddenSundayTaskIds
+          : [...curr.hiddenSundayTaskIds, task.id],
+      }));
+      showToast('Task hidden', `Removed from ${activeAccount.name}'s Sunday checklist.`);
+    }
+  };
+
+  const handleRestoreDefaultSundayTasks = () => {
+    updateCustomizations((curr) => ({
+      ...curr,
+      hiddenSundayTaskIds: [],
+      sundayTaskOverrides: {},
+      customSundayTasks: [],
+    }));
+    showToast('Defaults restored', 'Original 9 Sunday commitments restored.');
+  };
+
+  const handleDeleteSundayLog = (weekKey: string) => {
+    const accId = activeAccount.id;
+    setSnapshot((prev) => {
+      const next = { ...prev.sundayLogs };
+      delete next[weekKey];
+      return { ...prev, sundayLogs: next };
+    });
+    deleteSundayLog(accId, weekKey).catch(() => setStorageAvailable(false));
+    if (isCloudActive && firebaseUser) {
+      deleteCloudSundayLog(firebaseUser.uid, weekKey).catch(() =>
+        reportCloudError('delete Sunday record'),
+      );
+    }
+    showToast('Sunday record deleted', `Removed record for ${formatShortDate(weekKey)}.`);
   };
 
   const handleSelectDeepDiveTopic = (topicId: string) => {
@@ -829,6 +1004,9 @@ export default function App() {
         ...Object.keys(snapshot.dailyLogs).map((k) =>
           deleteCloudDailyLog(firebaseUser.uid, k).catch(() => {}),
         ),
+        ...Object.keys(snapshot.sundayLogs).map((k) =>
+          deleteCloudSundayLog(firebaseUser.uid, k).catch(() => {}),
+        ),
         ...snapshot.topics.map((t) => deleteCloudTopic(firebaseUser.uid, t.id).catch(() => {})),
         ...Object.keys(snapshot.journals).map((k) =>
           deleteCloudJournal(firebaseUser.uid, k).catch(() => {}),
@@ -879,6 +1057,7 @@ export default function App() {
           dailyLogs={snapshot.dailyLogs}
           sundayLogs={snapshot.sundayLogs}
           customHabits={snapshot.customHabits}
+          customizations={customizations}
           journals={snapshot.journals}
           topics={snapshot.topics}
           onNavigate={setActiveSection}
@@ -892,12 +1071,18 @@ export default function App() {
           todayKey={todayKey}
           dailyLog={currentDailyLog}
           customHabits={snapshot.customHabits}
+          customizations={customizations}
+          accountName={activeAccount.name}
           onSelectDate={handleSelectActiveDate}
           onToggleHabit={handleToggleDailyHabit}
           onSetLinkedinMessages={handleSetLinkedinMessages}
           onSaveNote={handleSaveDailyNote}
+          onDeleteNote={handleDeleteDailyNote}
           onAddCustomHabit={handleAddCustomHabit}
+          onEditHabit={handleEditHabit}
+          onHideCoreHabit={handleHideCoreHabit}
           onDeleteCustomHabit={handleArchiveCustomHabit}
+          onRestoreDefaultHabits={handleRestoreDefaultDailyHabits}
           onResetForTomorrow={handleResetForTomorrow}
           onClearDay={handleClearDay}
         />
@@ -910,10 +1095,18 @@ export default function App() {
           sundayLog={currentSundayLog}
           allSundayLogs={snapshot.sundayLogs}
           topics={snapshot.topics}
+          customizations={customizations}
+          accountName={activeAccount.name}
           onSelectWeek={setSelectedWeekKey}
           onToggleTask={handleToggleSundayTask}
           onSaveNote={handleSaveSundayNote}
+          onDeleteNote={handleDeleteSundayNote}
           onSelectDeepDiveTopic={handleSelectDeepDiveTopic}
+          onAddCustomTask={handleAddCustomSundayTask}
+          onEditTask={handleEditSundayTask}
+          onDeleteTask={handleDeleteSundayTask}
+          onRestoreDefaultTasks={handleRestoreDefaultSundayTasks}
+          onDeleteSundayRecord={handleDeleteSundayLog}
           onResetSunday={handleResetSunday}
         />
       )}
@@ -935,6 +1128,7 @@ export default function App() {
           dailyLogs={snapshot.dailyLogs}
           sundayLogs={snapshot.sundayLogs}
           customHabits={snapshot.customHabits}
+          customizations={customizations}
           journals={snapshot.journals}
           onChangeMonth={setCalendarMonthKey}
           onSelectDate={setCalendarSelectedDateKey}
@@ -962,6 +1156,7 @@ export default function App() {
           todayKey={todayKey}
           selectedDateKey={journalDateKey}
           journals={snapshot.journals}
+          accountName={activeAccount.name}
           onSelectDate={setJournalDateKey}
           onSaveJournal={handleSaveJournal}
           onDeleteJournal={handleDeleteJournal}
@@ -976,6 +1171,7 @@ export default function App() {
           activeAccount={activeAccount}
           accountCount={localAccounts.length + (cloudAccount ? 1 : 0)}
           onOpenAccounts={() => setAccountsModalOpen(true)}
+          onSaveTagline={handleSaveTagline}
           onToggleTheme={handleSetTheme}
           onUpdateReminders={handleUpdateReminders}
           onNotify={dispatchNotification}
@@ -994,7 +1190,7 @@ export default function App() {
         syncingCloud={syncingCloud}
         onSwitchAccount={handleSwitchAccount}
         onCreateLocalAccount={handleCreateLocalAccount}
-        onRenameLocalAccount={handleRenameLocalAccount}
+        onUpdateLocalAccount={handleUpdateLocalAccount}
         onDeleteLocalAccount={handleDeleteLocalAccount}
         onSignInGoogle={handleSignInGoogle}
         onSignOutGoogle={handleSignOutGoogle}

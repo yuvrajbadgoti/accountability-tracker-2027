@@ -11,10 +11,13 @@ import {
   createEmptySundayLog,
   getAccountInitials,
   getActiveHabitsForDate,
+  getActiveSundayCategories,
+  getAllActiveSundayTaskIds,
   getCurrentStreak,
   getDayCompletionStatus,
   getMonthGridCells,
   getSundayForDateKey,
+  sanitizeCustomizations,
   sanitizeRemindersForCloud,
   sanitizeUrl,
   toggleDailyCheckbox,
@@ -195,3 +198,53 @@ test('multi-account helpers format initials, validate names, and sanitize remind
   assert.equal(sanitized.sunday.time, '10:30');
 });
 
+test('per-account customizations override, hide, and add daily and Sunday tasks safely', () => {
+  const custom = sanitizeCustomizations({
+    tagline: 'Ship weekly in 2027',
+    hiddenCoreHabitIds: ['take-photo'],
+    coreHabitOverrides: { 'read-book': { label: 'Read 20 pages', category: 'Study' } },
+    hiddenSundayTaskIds: ['x-post'],
+    sundayTaskOverrides: { 'yt-video': 'Record demo video' },
+    customSundayTasks: [{ id: 'sun_custom_1', category: 'development', label: 'Write changelog' }],
+  });
+
+  const daily = getActiveHabitsForDate([], '2027-01-05', custom);
+  assert.equal(daily.length, 5);
+  assert.equal(daily.find((h) => h.id === 'take-photo'), undefined);
+  assert.equal(daily.find((h) => h.id === 'read-book')?.label, 'Read 20 pages');
+  assert.equal(daily.find((h) => h.id === 'read-book')?.category, 'Study');
+
+  const sundayCats = getActiveSundayCategories(custom);
+  const content = sundayCats.find((c) => c.key === 'content')!;
+  assert.equal(content.tasks.length, 2);
+  assert.equal(content.tasks[0].label, 'Record demo video');
+
+  const dev = sundayCats.find((c) => c.key === 'development')!;
+  assert.equal(dev.tasks.length, 4);
+  assert.equal(dev.tasks[3].id, 'sun_custom_1');
+  assert.equal(dev.tasks[3].isCustom, true);
+
+  const allowedIds = getAllActiveSundayTaskIds(custom);
+  assert.equal(allowedIds.length, 9);
+  assert.equal(allowedIds.includes('x-post'), false);
+  assert.equal(allowedIds.includes('sun_custom_1'), true);
+
+  let sLog = createEmptySundayLog('2027-01-03');
+  sLog = toggleSundayCheckbox(sLog, 'sun_custom_1', allowedIds);
+  assert.equal(sLog.completedIds.includes('sun_custom_1'), true);
+  // Disallowed ID is rejected
+  sLog = toggleSundayCheckbox(sLog, 'x-post', allowedIds);
+  assert.equal(sLog.completedIds.includes('x-post'), false);
+
+  // Sanitizer clamps oversized tagline and filters invalid categories
+  const clamped = sanitizeCustomizations({
+    tagline: 'x'.repeat(200),
+    customSundayTasks: [
+      { id: 'bad', category: 'invalid' as 'content', label: 'Nope' },
+      { id: 'ok', category: 'research', label: 'Read RFC' },
+    ],
+  });
+  assert.equal(clamped.tagline.length, 140);
+  assert.equal(clamped.customSundayTasks.length, 1);
+  assert.equal(clamped.customSundayTasks[0].id, 'ok');
+});

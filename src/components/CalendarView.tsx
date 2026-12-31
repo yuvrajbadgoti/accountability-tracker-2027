@@ -1,6 +1,6 @@
 import { ArrowUpRight, CheckCircle2, ChevronLeft, ChevronRight, Circle } from 'lucide-react';
 import {
-  ALL_SUNDAY_TASK_IDS,
+  type AccountCustomizations,
   type CustomHabit,
   type DailyLogRecord,
   type JournalEntry,
@@ -11,6 +11,7 @@ import {
   formatFullDate,
   formatMonthYear,
   getActiveHabitsForDate,
+  getAllActiveSundayTaskIds,
   getDayCompletionStatus,
   getMonthGridCells,
   hasJournalContent,
@@ -25,6 +26,7 @@ interface CalendarViewProps {
   dailyLogs: Record<string, DailyLogRecord>;
   sundayLogs: Record<string, SundayLogRecord>;
   customHabits: CustomHabit[];
+  customizations?: AccountCustomizations;
   journals: Record<string, JournalEntry>;
   onChangeMonth: (nextMonthKey: string) => void;
   onSelectDate: (dateKey: string) => void;
@@ -42,6 +44,7 @@ export function CalendarView({
   dailyLogs,
   sundayLogs,
   customHabits,
+  customizations,
   journals,
   onChangeMonth,
   onSelectDate,
@@ -51,9 +54,10 @@ export function CalendarView({
 }: CalendarViewProps) {
   const anchor = parseDateKey(monthAnchorKey);
   const cells = getMonthGridCells(anchor.getFullYear(), anchor.getMonth());
+  const sundayTotal = getAllActiveSundayTaskIds(customizations).length;
 
   const selectedLog = dailyLogs[selectedDateKey];
-  const selectedHabits = getActiveHabitsForDate(customHabits, selectedDateKey);
+  const selectedHabits = getActiveHabitsForDate(customHabits, selectedDateKey, customizations);
   const selectedDone = selectedLog?.completedIds.length ?? 0;
   const selectedTotal = Math.max(selectedHabits.length, selectedLog?.totalTasks ?? selectedHabits.length);
   const selectedJournal = journals[selectedDateKey];
@@ -137,7 +141,7 @@ export function CalendarView({
           <div className="grid grid-cols-7 gap-1.5">
             {cells.map(({ dateKey, inCurrentMonth }) => {
               const log = dailyLogs[dateKey];
-              const habitsCount = getActiveHabitsForDate(customHabits, dateKey).length;
+              const habitsCount = getActiveHabitsForDate(customHabits, dateKey, customizations).length;
               const status = getDayCompletionStatus(log, habitsCount);
               const done = log?.completedIds.length ?? 0;
               const total = Math.max(habitsCount, log?.totalTasks ?? habitsCount);
@@ -187,7 +191,7 @@ export function CalendarView({
                     </div>
                     {sundayLog && sundayLog.completedIds.length > 0 && (
                       <div className="font-mono text-[9px] tabular-nums opacity-80 hidden sm:block">
-                        Sun {sundayLog.completedIds.length}/{ALL_SUNDAY_TASK_IDS.length}
+                        Sun {sundayLog.completedIds.length}/{sundayTotal}
                       </div>
                     )}
                   </div>
@@ -270,7 +274,7 @@ export function CalendarView({
                     Sunday commitments
                   </h3>
                   <p className="font-mono text-sm tabular-nums mt-0.5">
-                    {selectedSundayLog?.completedIds.length ?? 0}/{ALL_SUNDAY_TASK_IDS.length} completed
+                    {selectedSundayLog?.completedIds.length ?? 0}/{sundayTotal} completed
                   </p>
                 </div>
                 <button

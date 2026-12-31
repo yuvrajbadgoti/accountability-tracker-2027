@@ -14,6 +14,7 @@ interface JournalViewProps {
   todayKey: string;
   selectedDateKey: string;
   journals: Record<string, JournalEntry>;
+  accountName?: string;
   onSelectDate: (dateKey: string) => void;
   onSaveJournal: (entry: JournalEntry) => void;
   onDeleteJournal: (dateKey: string) => void;
@@ -23,6 +24,7 @@ export function JournalView({
   todayKey,
   selectedDateKey,
   journals,
+  accountName,
   onSelectDate,
   onSaveJournal,
   onDeleteJournal,
@@ -32,12 +34,15 @@ export function JournalView({
   );
   const [search, setSearch] = useState('');
   const [savedNotice, setSavedNotice] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [dateToDelete, setDateToDelete] = useState<string | null>(null);
 
   useEffect(() => {
     setDraft(journals[selectedDateKey] ?? createEmptyJournal(selectedDateKey));
-    setSavedNotice(false);
   }, [selectedDateKey, journals]);
+
+  useEffect(() => {
+    setSavedNotice(false);
+  }, [selectedDateKey, accountName]);
 
   const handleSave = () => {
     onSaveJournal({
@@ -71,7 +76,7 @@ export function JournalView({
       <section className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div className="space-y-1">
           <div className="text-xs text-[#616763] dark:text-[#969d98]">
-            Daily journal · Evening reflection
+            Daily journal · Evening reflection{accountName ? ` · ${accountName}` : ''}
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
             {formatFullDate(selectedDateKey)}
@@ -167,7 +172,7 @@ export function JournalView({
               </button>
               {savedNotice && (
                 <span className="text-xs font-medium text-[#15803d] dark:text-[#4ade80]">
-                  Saved locally
+                  {accountName ? `Saved to ${accountName}` : 'Saved'}
                 </span>
               )}
             </div>
@@ -175,7 +180,7 @@ export function JournalView({
             {hasSavedCurrent && (
               <button
                 type="button"
-                onClick={() => setConfirmDelete(true)}
+                onClick={() => setDateToDelete(selectedDateKey)}
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-[#616763] dark:text-[#969d98] hover:text-[#dc2626] dark:hover:text-[#f87171] cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -219,15 +224,18 @@ export function JournalView({
                   entry.built.trim() ||
                   entry.improve.trim();
                 return (
-                  <li key={entry.dateKey}>
+                  <li
+                    key={entry.dateKey}
+                    className={`flex items-center gap-1 pr-2 transition-colors ${
+                      active
+                        ? 'bg-[#eaf5ee] dark:bg-[#18291f]'
+                        : 'hover:bg-[#f6f8f5] dark:hover:bg-[#191d1b]'
+                    }`}
+                  >
                     <button
                       type="button"
                       onClick={() => onSelectDate(entry.dateKey)}
-                      className={`w-full text-left px-5 py-3.5 transition-colors cursor-pointer space-y-1 ${
-                        active
-                          ? 'bg-[#eaf5ee] dark:bg-[#18291f]'
-                          : 'hover:bg-[#f6f8f5] dark:hover:bg-[#191d1b]'
-                      }`}
+                      className="flex-1 min-w-0 text-left px-5 py-3.5 cursor-pointer space-y-1"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-sm font-medium">{formatShortDate(entry.dateKey)}</span>
@@ -239,6 +247,14 @@ export function JournalView({
                         {preview}
                       </p>
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setDateToDelete(entry.dateKey)}
+                      aria-label={`Delete journal entry for ${entry.dateKey}`}
+                      className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-[#757c77] hover:text-[#dc2626] dark:hover:text-[#f87171] hover:bg-[#fef2f2] dark:hover:bg-[#2b1717] cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
                   </li>
                 );
               })}
@@ -248,15 +264,15 @@ export function JournalView({
       </div>
 
       <ConfirmDialog
-        open={confirmDelete}
-        title={`Delete journal entry for ${formatShortDate(selectedDateKey)}?`}
+        open={dateToDelete !== null}
+        title={`Delete journal entry for ${dateToDelete ? formatShortDate(dateToDelete) : ''}?`}
         description="This permanently deletes the reflection text saved for this date."
         confirmLabel="Delete entry"
         onConfirm={() => {
-          onDeleteJournal(selectedDateKey);
-          setConfirmDelete(false);
+          if (dateToDelete) onDeleteJournal(dateToDelete);
+          setDateToDelete(null);
         }}
-        onCancel={() => setConfirmDelete(false)}
+        onCancel={() => setDateToDelete(null)}
       />
     </div>
   );

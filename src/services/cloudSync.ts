@@ -15,13 +15,11 @@ import {
 import type { User as FirebaseUser } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
-  ALL_SUNDAY_TASK_IDS,
   type AppSettings,
   type CustomHabit,
   type DailyLogRecord,
   type JournalEntry,
   type SundayLogRecord,
-  type SundayTaskId,
   type TopicItem,
   type TrackerDatabaseSnapshot,
 } from '../types/tracker';
@@ -29,6 +27,7 @@ import {
   createDefaultSettings,
   formatDateKey,
   isValidDateKey,
+  sanitizeCustomizations,
   sanitizeRemindersForCloud,
 } from '../utils/trackerLogic';
 
@@ -70,6 +69,7 @@ export async function ensureCloudUserProfile(
           : todayKey,
         reminders: sanitizeRemindersForCloud(data.reminders ?? defaults.reminders),
         lastReminderFired: {},
+        customizations: sanitizeCustomizations(data.customizations ?? defaults.customizations),
       };
     }
 
@@ -79,6 +79,7 @@ export async function ensureCloudUserProfile(
       theme: defaults.theme,
       activeDateKey: defaults.activeDateKey,
       reminders: sanitizeRemindersForCloud(defaults.reminders),
+      customizations: sanitizeCustomizations(defaults.customizations),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
@@ -153,9 +154,7 @@ export async function loadCloudSnapshot(user: FirebaseUser): Promise<TrackerData
     sundayLogs[weekKey] = {
       weekKey,
       completedIds: Array.isArray(data.completedIds)
-        ? (data.completedIds.filter((id: unknown) =>
-            ALL_SUNDAY_TASK_IDS.includes(id as SundayTaskId),
-          ) as SundayTaskId[])
+        ? data.completedIds.filter((id: unknown): id is string => typeof id === 'string' && id.length > 0).slice(0, 50)
         : [],
       notes: {
         content: String(data.contentNote ?? ''),
@@ -224,6 +223,7 @@ export async function saveCloudSettings(
       theme: settings.theme,
       activeDateKey: settings.activeDateKey,
       reminders: sanitizeRemindersForCloud(settings.reminders),
+      customizations: sanitizeCustomizations(settings.customizations),
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
@@ -235,7 +235,7 @@ export async function saveCloudDailyLog(uid: string, record: DailyLogRecord): Pr
   const path = `users/${uid}/dailyLogs/${record.dateKey}`;
   const ref = doc(db, 'users', uid, 'dailyLogs', record.dateKey);
   const completedIds = record.completedIds.slice(0, 50).map((s) => s.slice(0, 128));
-  const totalTasks = Math.max(6, Math.min(50, Math.round(record.totalTasks)));
+  const totalTasks = Math.max(1, Math.min(50, Math.round(record.totalTasks)));
   const linkedinMessages = Math.max(0, Math.min(50, Math.round(record.linkedinMessages)));
   const notes = clampNotesMap(record.notes);
 
@@ -278,7 +278,10 @@ export async function deleteCloudDailyLog(uid: string, dateKey: string): Promise
 export async function saveCloudSundayLog(uid: string, record: SundayLogRecord): Promise<void> {
   const path = `users/${uid}/sundayLogs/${record.weekKey}`;
   const ref = doc(db, 'users', uid, 'sundayLogs', record.weekKey);
-  const completedIds = record.completedIds.filter((id) => ALL_SUNDAY_TASK_IDS.includes(id));
+  const completedIds = record.completedIds
+    .filter((id): id is string => typeof id === 'string' && id.length > 0)
+    .slice(0, 50)
+    .map((id) => id.slice(0, 128));
   const contentNote = String(record.notes.content ?? '').slice(0, 2000);
   const researchNote = String(record.notes.research ?? '').slice(0, 2000);
   const developmentNote = String(record.notes.development ?? '').slice(0, 2000);
@@ -310,6 +313,15 @@ export async function saveCloudSundayLog(uid: string, record: SundayLogRecord): 
     }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteCloudSundayLog(uid: string, weekKey: string): Promise<void> {
+  const path = `users/${uid}/sundayLogs/${weekKey}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'sundayLogs', weekKey));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
 

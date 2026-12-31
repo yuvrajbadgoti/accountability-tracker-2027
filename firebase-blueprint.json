@@ -33,6 +33,10 @@
           "type": "object",
           "description": "Map of daily, sunday, and evening reminder configs."
         },
+        "customizations": {
+          "type": "object",
+          "description": "Per-account habit overrides, hidden default IDs, custom Sunday tasks, and personal tagline."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -112,7 +116,7 @@
         },
         "totalTasks": {
           "type": "number",
-          "description": "Total active habits for this date (6..50)."
+          "description": "Total active habits for this date (1..50)."
         },
         "linkedinMessages": {
           "type": "number",
@@ -160,7 +164,7 @@
         },
         "completedIds": {
           "type": "array",
-          "description": "Subset of the 9 Sunday commitment IDs."
+          "description": "Completed Sunday commitment IDs including per-account custom tasks (up to 50)."
         },
         "contentNote": {
           "type": "string",

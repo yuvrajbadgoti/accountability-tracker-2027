@@ -26,7 +26,7 @@ interface AccountModalProps {
   syncingCloud: boolean;
   onSwitchAccount: (account: TrackerAccount) => void;
   onCreateLocalAccount: (name: string, color: string) => Promise<void>;
-  onRenameLocalAccount: (account: TrackerAccount, newName: string) => Promise<void>;
+  onUpdateLocalAccount: (account: TrackerAccount, newName: string, newColor: string) => Promise<void>;
   onDeleteLocalAccount: (account: TrackerAccount) => Promise<void>;
   onSignInGoogle: () => Promise<void>;
   onSignOutGoogle: () => Promise<void>;
@@ -43,7 +43,7 @@ export function AccountModal({
   syncingCloud,
   onSwitchAccount,
   onCreateLocalAccount,
-  onRenameLocalAccount,
+  onUpdateLocalAccount,
   onDeleteLocalAccount,
   onSignInGoogle,
   onSignOutGoogle,
@@ -54,6 +54,7 @@ export function AccountModal({
   const [createError, setCreateError] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
+  const [editingColor, setEditingColor] = useState<string>(ACCOUNT_COLORS[0]);
   const [editError, setEditError] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<TrackerAccount | null>(null);
   const [confirmCopyCloud, setConfirmCopyCloud] = useState(false);
@@ -98,6 +99,7 @@ export function AccountModal({
   const handleStartEdit = (account: TrackerAccount) => {
     setEditingId(account.id);
     setEditingName(account.name);
+    setEditingColor(account.color);
     setEditError('');
   };
 
@@ -108,7 +110,7 @@ export function AccountModal({
       return;
     }
     setEditError('');
-    await onRenameLocalAccount(account, check.name);
+    await onUpdateLocalAccount(account, check.name, editingColor);
     setEditingId(null);
   };
 
@@ -170,7 +172,7 @@ export function AccountModal({
                     }`}
                   >
                     {isEditing ? (
-                      <div className="flex-1 space-y-1.5">
+                      <div className="flex-1 space-y-2">
                         <div className="flex items-center gap-2">
                           <input
                             type="text"
@@ -199,6 +201,26 @@ export function AccountModal({
                           >
                             Cancel
                           </button>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] text-[#616763] dark:text-[#969d98]">Color:</span>
+                          <div className="flex items-center gap-1.5">
+                            {ACCOUNT_COLORS.map((color) => (
+                              <button
+                                key={color}
+                                type="button"
+                                onClick={() => setEditingColor(color)}
+                                aria-label={`Set color ${color}`}
+                                aria-pressed={editingColor === color}
+                                className={`w-4.5 h-4.5 rounded-full cursor-pointer transition-transform ${
+                                  editingColor === color
+                                    ? 'ring-2 ring-offset-2 ring-[#256348] dark:ring-[#4ade80] dark:ring-offset-[#16251c] scale-110'
+                                    : 'opacity-75 hover:opacity-100'
+                                }`}
+                                style={{ backgroundColor: color }}
+                              />
+                            ))}
+                          </div>
                         </div>
                         {editError && (
                           <p className="text-xs text-[#b42318] dark:text-[#f97066]">{editError}</p>

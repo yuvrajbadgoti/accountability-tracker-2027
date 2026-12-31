@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Bell,
   Database,
@@ -31,6 +31,7 @@ interface SettingsViewProps {
   activeAccount: TrackerAccount;
   accountCount: number;
   onOpenAccounts: () => void;
+  onSaveTagline: (tagline: string) => void;
   onToggleTheme: (mode: ThemeMode) => void;
   onUpdateReminders: (reminders: RemindersState) => void;
   onNotify: (title: string, message: string) => void;
@@ -86,6 +87,7 @@ export function SettingsView({
   activeAccount,
   accountCount,
   onOpenAccounts,
+  onSaveTagline,
   onToggleTheme,
   onUpdateReminders,
   onNotify,
@@ -100,6 +102,20 @@ export function SettingsView({
   const [pendingImport, setPendingImport] = useState<TrackerDatabaseSnapshot | null>(null);
   const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [taglineDraft, setTaglineDraft] = useState(settings.customizations?.tagline ?? '');
+  const [taglineSaved, setTaglineSaved] = useState(false);
+
+  useEffect(() => {
+    setTaglineDraft(settings.customizations?.tagline ?? '');
+    setTaglineSaved(false);
+  }, [activeAccount.id, settings.customizations?.tagline]);
+
+  const handleSaveTaglineSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    onSaveTagline(taglineDraft.trim().slice(0, 140));
+    setTaglineSaved(true);
+    window.setTimeout(() => setTaglineSaved(false), 2200);
+  };
 
   const handleRequestPermission = async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) {
@@ -215,31 +231,72 @@ export function SettingsView({
       </section>
 
       {/* Active Account */}
-      <section className="bg-white dark:bg-[#141715] border border-[#e0e3de] dark:border-[#242926] rounded-xl p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="flex items-center gap-3.5 min-w-0">
-          <span
-            className="w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold text-white shrink-0"
-            style={{ backgroundColor: activeAccount.color }}
-          >
-            {getAccountInitials(activeAccount.name)}
-          </span>
-          <div className="min-w-0">
-            <h2 className="text-base font-semibold truncate">{activeAccount.name}</h2>
-            <p className="text-xs text-[#616763] dark:text-[#969d98] truncate">
-              {activeAccount.kind === 'cloud'
-                ? `${activeAccount.email || 'Google account'} · Synced to cloud`
-                : `Local profile · ${accountCount} account${accountCount === 1 ? '' : 's'} on this device`}
-            </p>
+      <section className="bg-white dark:bg-[#141715] border border-[#e0e3de] dark:border-[#242926] rounded-xl p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <span
+              className="w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold text-white shrink-0"
+              style={{ backgroundColor: activeAccount.color }}
+            >
+              {getAccountInitials(activeAccount.name)}
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold truncate">{activeAccount.name}</h2>
+              <p className="text-xs text-[#616763] dark:text-[#969d98] truncate">
+                {activeAccount.kind === 'cloud'
+                  ? `${activeAccount.email || 'Google account'} · Synced to cloud`
+                  : `Local profile · ${accountCount} account${accountCount === 1 ? '' : 's'} on this device`}
+              </p>
+            </div>
           </div>
+
+          <button
+            type="button"
+            onClick={onOpenAccounts}
+            className="px-3.5 py-2 rounded-lg text-xs font-medium bg-[#256348] hover:bg-[#1f533c] text-white whitespace-nowrap self-start sm:self-center cursor-pointer transition-colors"
+          >
+            Manage accounts
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenAccounts}
-          className="px-3.5 py-2 rounded-lg text-xs font-medium bg-[#256348] hover:bg-[#1f533c] text-white whitespace-nowrap self-start sm:self-center cursor-pointer transition-colors"
+        <form
+          onSubmit={handleSaveTaglineSubmit}
+          className="pt-4 border-t border-[#eaede8] dark:border-[#202522] flex flex-col sm:flex-row sm:items-end gap-2.5"
         >
-          Manage accounts
-        </button>
+          <div className="flex-1 space-y-1">
+            <label
+              htmlFor="account-tagline-input"
+              className="block text-xs font-medium text-[#545a56] dark:text-[#a2a8a4]"
+            >
+              Personal goal / tagline for {activeAccount.name}
+            </label>
+            <input
+              id="account-tagline-input"
+              type="text"
+              maxLength={140}
+              value={taglineDraft}
+              onChange={(e) => {
+                setTaglineDraft(e.target.value);
+                if (taglineSaved) setTaglineSaved(false);
+              }}
+              placeholder="e.g., Ship one meaningful project every month in 2027"
+              className="w-full min-h-[38px] px-3 rounded-lg text-sm bg-[#f4f5f4] dark:bg-[#0e100f] border border-[#d6dad4] dark:border-[#2c332f] text-[#151716] dark:text-[#eceeea]"
+            />
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="submit"
+              className="min-h-[38px] px-3.5 rounded-lg text-xs font-medium border border-[#d6dad4] dark:border-[#2c332f] bg-white dark:bg-[#171a18] hover:bg-[#f0f2ef] dark:hover:bg-[#212623] cursor-pointer whitespace-nowrap"
+            >
+              Save goal
+            </button>
+            {taglineSaved && (
+              <span className="text-xs font-medium text-[#15803d] dark:text-[#4ade80]">
+                Saved
+              </span>
+            )}
+          </div>
+        </form>
       </section>
 
       {/* Appearance */}

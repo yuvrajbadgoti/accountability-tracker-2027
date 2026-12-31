@@ -1,6 +1,6 @@
 import { ArrowRight, CheckCircle2, Circle } from 'lucide-react';
 import {
-  ALL_SUNDAY_TASK_IDS,
+  type AccountCustomizations,
   type CustomHabit,
   type DailyLogRecord,
   type JournalEntry,
@@ -13,6 +13,7 @@ import {
   formatFullDate,
   formatShortDate,
   getActiveHabitsForDate,
+  getAllActiveSundayTaskIds,
   getCurrentStreak,
   getDayCompletionStatus,
   getMonthlyProgress,
@@ -27,6 +28,7 @@ interface DashboardViewProps {
   dailyLogs: Record<string, DailyLogRecord>;
   sundayLogs: Record<string, SundayLogRecord>;
   customHabits: CustomHabit[];
+  customizations?: AccountCustomizations;
   journals: Record<string, JournalEntry>;
   topics: TopicItem[];
   onNavigate: (section: NavSection) => void;
@@ -39,21 +41,23 @@ export function DashboardView({
   dailyLogs,
   sundayLogs,
   customHabits,
+  customizations,
   journals,
   topics,
   onNavigate,
   onInspectDate,
 }: DashboardViewProps) {
-  const habitsToday = getActiveHabitsForDate(customHabits, activeDateKey);
+  const habitsToday = getActiveHabitsForDate(customHabits, activeDateKey, customizations);
   const dailyLog = dailyLogs[activeDateKey];
-  const dailyDone = dailyLog?.completedIds.length ?? 0;
+  const dailyDone = habitsToday.filter((h) => dailyLog?.completedIds.includes(h.id)).length;
   const dailyTotal = Math.max(habitsToday.length, dailyLog?.totalTasks ?? habitsToday.length);
   const dailyPct = calculatePercentage(dailyDone, dailyTotal);
 
   const sundayKey = getSundayForDateKey(activeDateKey);
   const sundayLog = sundayLogs[sundayKey];
-  const sundayDone = sundayLog?.completedIds.length ?? 0;
-  const sundayTotal = ALL_SUNDAY_TASK_IDS.length;
+  const activeSundayIds = getAllActiveSundayTaskIds(customizations);
+  const sundayDone = activeSundayIds.filter((id) => sundayLog?.completedIds.includes(id)).length;
+  const sundayTotal = activeSundayIds.length;
   const sundayPct = calculatePercentage(sundayDone, sundayTotal);
 
   const streak = getCurrentStreak(dailyLogs, customHabits, activeDateKey);
@@ -82,6 +86,11 @@ export function DashboardView({
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
             {formatFullDate(activeDateKey)}
           </h1>
+          {customizations?.tagline && (
+            <p className="text-sm text-[#545a56] dark:text-[#a2a8a4]">
+              {customizations.tagline}
+            </p>
+          )}
         </div>
         <button
           type="button"
@@ -189,9 +198,10 @@ export function DashboardView({
           <div className="grid grid-flow-col grid-rows-7 gap-1 min-w-[740px]">
             {yearDays.map((key) => {
               const log = dailyLogs[key];
-              const status = getDayCompletionStatus(log, getActiveHabitsForDate(customHabits, key).length);
+              const activeCount = getActiveHabitsForDate(customHabits, key, customizations).length;
+              const status = getDayCompletionStatus(log, activeCount);
               const count = log?.completedIds.length ?? 0;
-              const target = log?.totalTasks ?? getActiveHabitsForDate(customHabits, key).length;
+              const target = log?.totalTasks ?? activeCount;
               const colorClass =
                 status === 'completed'
                   ? 'bg-[#16a34a] dark:bg-[#22c55e]'

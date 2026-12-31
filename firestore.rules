@@ -69,10 +69,21 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/users/$(userId));
     }
 
+    function isValidCustomizations(c) {
+      return c is map
+        && c.size() <= 10
+        && (!('tagline' in c) || isValidStringLen(c.tagline, 0, 140))
+        && (!('hiddenCoreHabitIds' in c) || (c.hiddenCoreHabitIds is list && c.hiddenCoreHabitIds.size() <= 20))
+        && (!('coreHabitOverrides' in c) || (c.coreHabitOverrides is map && c.coreHabitOverrides.size() <= 20))
+        && (!('hiddenSundayTaskIds' in c) || (c.hiddenSundayTaskIds is list && c.hiddenSundayTaskIds.size() <= 30))
+        && (!('sundayTaskOverrides' in c) || (c.sundayTaskOverrides is map && c.sundayTaskOverrides.size() <= 30))
+        && (!('customSundayTasks' in c) || (c.customSundayTasks is list && c.customSundayTasks.size() <= 40));
+    }
+
     // --- Validation Blueprints ---
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['ownerId', 'displayName', 'theme', 'activeDateKey', 'reminders', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'displayName', 'email', 'theme', 'activeDateKey', 'reminders', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'displayName', 'email', 'theme', 'activeDateKey', 'reminders', 'customizations', 'createdAt', 'updatedAt'])
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
         && data.ownerId == userId
@@ -81,6 +92,7 @@ service cloud.firestore {
         && data.theme in ['light', 'dark']
         && isValidDateKey(data.activeDateKey)
         && isValidRemindersMap(data.reminders)
+        && (!('customizations' in data) || isValidCustomizations(data.customizations))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -119,7 +131,7 @@ service cloud.firestore {
         && data.completedIds.size() <= 50
         && (data.completedIds.size() == 0 || (data.completedIds[0] is string && data.completedIds[0].size() <= 128))
         && data.totalTasks is int
-        && data.totalTasks >= 6
+        && data.totalTasks >= 1
         && data.totalTasks <= 50
         && data.linkedinMessages is int
         && data.linkedinMessages >= 0
@@ -147,12 +159,8 @@ service cloud.firestore {
         && isValidDateKey(data.weekKey)
         && data.weekKey == weekKey
         && data.completedIds is list
-        && data.completedIds.size() <= 9
-        && data.completedIds.hasOnly([
-          'yt-video', 'linkedin-post', 'x-post',
-          'write-topics', 'start-learning', 'select-deep-topic',
-          'work-github', 'push-code', 'doc-progress'
-        ])
+        && data.completedIds.size() <= 50
+        && (data.completedIds.size() == 0 || (data.completedIds[0] is string && data.completedIds[0].size() <= 128))
         && isValidStringLen(data.contentNote, 0, 2000)
         && isValidStringLen(data.researchNote, 0, 2000)
         && isValidStringLen(data.developmentNote, 0, 2000)
@@ -223,12 +231,13 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action: Update theme, active date, reminders, or display profile
+          // Action: Update theme, active date, reminders, customizations, or display profile
           incoming().diff(existing()).affectedKeys().hasOnly(['theme', 'updatedAt'])
           || incoming().diff(existing()).affectedKeys().hasOnly(['activeDateKey', 'updatedAt'])
           || incoming().diff(existing()).affectedKeys().hasOnly(['reminders', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['customizations', 'updatedAt'])
           || incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt'])
-          || incoming().diff(existing()).affectedKeys().hasOnly(['theme', 'activeDateKey', 'reminders', 'displayName', 'email', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['theme', 'activeDateKey', 'reminders', 'customizations', 'displayName', 'email', 'updatedAt'])
         );
 
       allow delete: if false;

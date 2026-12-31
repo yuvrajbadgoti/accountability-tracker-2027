@@ -84,9 +84,10 @@ export interface DailyLogRecord {
 }
 
 export interface SundayTaskDef {
-  id: SundayTaskId;
+  id: string;
   label: string;
   category: SundayCategoryKey;
+  isCustom?: boolean;
 }
 
 export interface SundayCategoryDef {
@@ -100,10 +101,31 @@ export interface SundayCategoryDef {
 
 export interface SundayLogRecord {
   weekKey: string; // Sunday YYYY-MM-DD
-  completedIds: SundayTaskId[];
+  completedIds: string[];
   notes: Record<SundayCategoryKey, string>;
   deepDiveTopicId: string;
   updatedAt: string;
+}
+
+export interface TaskOverride {
+  label?: string;
+  category?: string;
+  notePlaceholder?: string;
+}
+
+export interface CustomSundayTask {
+  id: string;
+  category: SundayCategoryKey;
+  label: string;
+}
+
+export interface AccountCustomizations {
+  tagline: string;
+  hiddenCoreHabitIds: string[];
+  coreHabitOverrides: Record<string, TaskOverride>;
+  hiddenSundayTaskIds: string[];
+  sundayTaskOverrides: Record<string, string>;
+  customSundayTasks: CustomSundayTask[];
 }
 
 export interface TopicItem {
@@ -146,6 +168,7 @@ export interface AppSettings {
   activeDateKey: string;
   reminders: RemindersState;
   lastReminderFired: Record<string, string>; // key -> YYYY-MM-DD
+  customizations?: AccountCustomizations;
 }
 
 export interface TrackerDatabaseSnapshot {
@@ -257,7 +280,7 @@ export const SUNDAY_CATEGORIES: readonly SundayCategoryDef[] = [
   },
 ] as const;
 
-export const ALL_SUNDAY_TASK_IDS: readonly SundayTaskId[] = SUNDAY_CATEGORIES.flatMap((c) =>
+export const ALL_SUNDAY_TASK_IDS: readonly string[] = SUNDAY_CATEGORIES.flatMap((c) =>
   c.tasks.map((t) => t.id),
 );
 
