@@ -1,0 +1,672 @@
+import {
+  ALL_SUNDAY_TASK_IDS,
+  CORE_DAILY_HABITS,
+  DEFAULT_REMINDERS,
+  type AppSettings,
+  type CustomHabit,
+  type DailyHabitDef,
+  type DailyLogRecord,
+  type DayCompletionStatus,
+  type ExportBundle,
+  type JournalEntry,
+  type StatsTimeframe,
+  type SundayLogRecord,
+  type SundayTaskId,
+  type TopicItem,
+  type TrackerDatabaseSnapshot,
+} from '../types/tracker';
+
+export function formatDateKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function parseDateKey(dateKey: string): Date {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return new Date(y, m - 1, d, 12, 0, 0, 0);
+}
+
+export function isValidDateKey(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = parseDateKey(value);
+  return formatDateKey(parsed) === value;
+}
+
+export function addDays(dateKey: string, delta: number): string {
+  const date = parseDateKey(dateKey);
+  date.setDate(date.getDate() + delta);
+  return formatDateKey(date);
+}
+
+export function addMonths(dateKey: string, delta: number): string {
+  const date = parseDateKey(dateKey);
+  date.setDate(1);
+  date.setMonth(date.getMonth() + delta);
+  return formatDateKey(date);
+}
+
+export function getSundayForDateKey(dateKey: string): string {
+  const date = parseDateKey(dateKey);
+  const dow = date.getDay(); // 0 = Sunday
+  if (dow === 0) return dateKey;
+  return addDays(dateKey, 7 - dow);
+}
+
+export function getMostRecentSundayKey(dateKey: string): string {
+  const date = parseDateKey(dateKey);
+  const dow = date.getDay();
+  return addDays(dateKey, -dow);
+}
+
+export function isSundayDate(dateKey: string): boolean {
+  return parseDateKey(dateKey).getDay() === 0;
+}
+
+export function formatFullDate(dateKey: string): string {
+  return new Intl.DateTimeFormat('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(parseDateKey(dateKey));
+}
+
+export function formatShortDate(dateKey: string): string {
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+  }).format(parseDateKey(dateKey));
+}
+
+export function formatMonthYear(dateKey: string): string {
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'long',
+    year: 'numeric',
+  }).format(parseDateKey(dateKey));
+}
+
+export function getMonthGridCells(year: number, monthIndex: number): {
+  dateKey: string;
+  inCurrentMonth: boolean;
+}[] {
+  const firstOfMonth = new Date(year, monthIndex, 1, 12, 0, 0, 0);
+  const startOffset = firstOfMonth.getDay(); // Sunday-first
+  const startDate = new Date(year, monthIndex, 1 - startOffset, 12, 0, 0, 0);
+  const daysInMonth = new Date(year, monthIndex + 1, 0, 12, 0, 0, 0).getDate();
+  const totalSlots = Math.ceil((startOffset + daysInMonth) / 7) * 7;
+
+  const cells: { dateKey: string; inCurrentMonth: boolean }[] = [];
+  for (let i = 0; i < totalSlots; i += 1) {
+    const cur = new Date(startDate);
+    cur.setDate(startDate.getDate() + i);
+    cells.push({
+      dateKey: formatDateKey(cur),
+      inCurrentMonth: cur.getMonth() === monthIndex,
+    });
+  }
+  return cells;
+}
+
+export function getYearDateKeys(year: number): string[] {
+  const start = new Date(year, 0, 1, 12, 0, 0, 0);
+  const end = new Date(year, 11, 31, 12, 0, 0, 0);
+  const keys: string[] = [];
+  const cur = new Date(start);
+  while (cur <= end) {
+    keys.push(formatDateKey(cur));
+    cur.setDate(cur.getDate() + 1);
+  }
+  return keys;
+}
+
+export function getMonthDateKeys(year: number, monthIndex: number): string[] {
+  const daysInMonth = new Date(year, monthIndex + 1, 0, 12, 0, 0, 0).getDate();
+  const keys: string[] = [];
+  for (let d = 1; d <= daysInMonth; d += 1) {
+    keys.push(formatDateKey(new Date(year, monthIndex, d, 12, 0, 0, 0)));
+  }
+  return keys;
+}
+
+export function getActiveHabitsForDate(
+  customHabits: readonly CustomHabit[],
+  dateKey: string,
+): DailyHabitDef[] {
+  const activeCustom: DailyHabitDef[] = customHabits
+    .filter((h) => !h.archived && h.createdAt <= dateKey)
+    .map((h) => ({
+      id: h.id,
+      label: h.label,
+      category: h.category || 'Custom',
+      notePlaceholder: 'Add a quick note for this habit',
+      isCore: false,
+    }));
+  return [...CORE_DAILY_HABITS, ...activeCustom];
+}
+
+export function createEmptyDailyLog(dateKey: string, totalTasks = CORE_DAILY_HABITS.length): DailyLogRecord {
+  return {
+    dateKey,
+    completedIds: [],
+    totalTasks,
+    linkedinMessages: 0,
+    notes: {},
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function createEmptySundayLog(weekKey: string): SundayLogRecord {
+  return {
+    weekKey,
+    completedIds: [],
+    notes: { content: '', research: '', development: '' },
+    deepDiveTopicId: '',
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function createEmptyJournal(dateKey: string): JournalEntry {
+  return {
+    dateKey,
+    learned: '',
+    built: '',
+    accomplished: '',
+    improve: '',
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function createDefaultSettings(todayKey: string): AppSettings {
+  return {
+    id: 'app_prefs',
+    theme: 'dark',
+    activeDateKey: todayKey,
+    reminders: {
+      daily: { ...DEFAULT_REMINDERS.daily },
+      sunday: { ...DEFAULT_REMINDERS.sunday },
+      evening: { ...DEFAULT_REMINDERS.evening },
+    },
+    lastReminderFired: {},
+  };
+}
+
+// Strict manual toggle: NEVER automatically toggles any other task.
+export function toggleDailyCheckbox(
+  log: DailyLogRecord,
+  habitId: string,
+  totalTasks: number,
+): DailyLogRecord {
+  const next = new Set(log.completedIds);
+  if (next.has(habitId)) {
+    next.delete(habitId);
+  } else {
+    next.add(habitId);
+  }
+  return {
+    ...log,
+    completedIds: Array.from(next),
+    totalTasks: Math.max(CORE_DAILY_HABITS.length, totalTasks),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+// Manual LinkedIn message count: NEVER auto-marks the checkbox as completed.
+export function updateLinkedinMessages(log: DailyLogRecord, nextValue: number): DailyLogRecord {
+  const clamped = Number.isFinite(nextValue) ? Math.max(0, Math.min(50, Math.round(nextValue))) : 0;
+  return {
+    ...log,
+    linkedinMessages: clamped,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function toggleSundayCheckbox(log: SundayLogRecord, taskId: SundayTaskId): SundayLogRecord {
+  const next = new Set(log.completedIds);
+  if (next.has(taskId)) {
+    next.delete(taskId);
+  } else {
+    next.add(taskId);
+  }
+  return {
+    ...log,
+    completedIds: Array.from(next).filter((id) => ALL_SUNDAY_TASK_IDS.includes(id)),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function calculatePercentage(completed: number, total: number): number {
+  if (total <= 0) return 0;
+  return Math.round((Math.max(0, Math.min(total, completed)) / total) * 100);
+}
+
+export function getDayCompletionStatus(
+  log: DailyLogRecord | undefined,
+  activeHabitCount: number,
+): DayCompletionStatus {
+  if (!log || log.completedIds.length === 0) return 'empty';
+  const target = Math.max(1, log.totalTasks || activeHabitCount);
+  if (log.completedIds.length >= target) return 'completed';
+  return 'partial';
+}
+
+export function getCurrentStreak(
+  dailyLogs: Record<string, DailyLogRecord>,
+  customHabits: readonly CustomHabit[],
+  referenceDateKey: string,
+): number {
+  const isComplete = (key: string) => {
+    const habitsCount = getActiveHabitsForDate(customHabits, key).length;
+    return getDayCompletionStatus(dailyLogs[key], habitsCount) === 'completed';
+  };
+
+  let cursor = referenceDateKey;
+  if (!isComplete(cursor)) {
+    const yesterday = addDays(referenceDateKey, -1);
+    if (!isComplete(yesterday)) return 0;
+    cursor = yesterday;
+  }
+
+  let streak = 0;
+  while (isComplete(cursor) && streak < 3660) {
+    streak += 1;
+    cursor = addDays(cursor, -1);
+  }
+  return streak;
+}
+
+export function getMonthlyProgress(
+  dailyLogs: Record<string, DailyLogRecord>,
+  customHabits: readonly CustomHabit[],
+  referenceDateKey: string,
+): { completedTasks: number; totalPossible: number; percentage: number; completedDays: number; partialDays: number } {
+  const date = parseDateKey(referenceDateKey);
+  const year = date.getFullYear();
+  const monthIndex = date.getMonth();
+  const dayLimit = date.getDate();
+  let completedTasks = 0;
+  let totalPossible = 0;
+  let completedDays = 0;
+  let partialDays = 0;
+
+  for (let d = 1; d <= dayLimit; d += 1) {
+    const key = formatDateKey(new Date(year, monthIndex, d, 12, 0, 0, 0));
+    const log = dailyLogs[key];
+    const activeCount = getActiveHabitsForDate(customHabits, key).length;
+    const expected = log ? Math.max(activeCount, log.totalTasks) : activeCount;
+    completedTasks += log?.completedIds.length ?? 0;
+    totalPossible += expected;
+    const status = getDayCompletionStatus(log, expected);
+    if (status === 'completed') completedDays += 1;
+    if (status === 'partial') partialDays += 1;
+  }
+
+  return {
+    completedTasks,
+    totalPossible,
+    percentage: calculatePercentage(completedTasks, totalPossible),
+    completedDays,
+    partialDays,
+  };
+}
+
+export function hasJournalContent(entry: JournalEntry | undefined): boolean {
+  if (!entry) return false;
+  return Boolean(
+    entry.learned.trim() ||
+      entry.built.trim() ||
+      entry.accomplished.trim() ||
+      entry.improve.trim(),
+  );
+}
+
+export function sanitizeUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const url = new URL(candidate);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+export interface StatisticsSummary {
+  booksRead: number;
+  photographsTaken: number;
+  ctfChallengesSolved: number;
+  ctfWriteupsWritten: number;
+  linkedinMessagesSent: number;
+  youtubeVideosPublished: number;
+  linkedinPostsPublished: number;
+  xPostsPublished: number;
+  researchTopicsExplored: number;
+  githubCodingSessions: number;
+  monthlySeries: { month: string; completed: number; possible: number; pct: number }[];
+  dailyDaysCompleted: number;
+  dailyDaysPartial: number;
+  sundayWeeksLogged: number;
+}
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export function computeStatistics(
+  snapshot: Pick<TrackerDatabaseSnapshot, 'dailyLogs' | 'sundayLogs' | 'topics' | 'customHabits'>,
+  referenceDateKey: string,
+  timeframe: StatsTimeframe,
+): StatisticsSummary {
+  const refPrefixMonth = referenceDateKey.slice(0, 7); // YYYY-MM
+  const refYear = referenceDateKey.slice(0, 4); // YYYY
+
+  const inRange = (dateKey: string) => {
+    if (timeframe === 'month') return dateKey.startsWith(refPrefixMonth);
+    if (timeframe === 'year') return dateKey.startsWith(refYear);
+    return true;
+  };
+
+  let booksRead = 0;
+  let photographsTaken = 0;
+  let ctfChallengesSolved = 0;
+  let ctfWriteupsWritten = 0;
+  let linkedinMessagesSent = 0;
+  let dailyDaysCompleted = 0;
+  let dailyDaysPartial = 0;
+
+  for (const log of Object.values(snapshot.dailyLogs)) {
+    if (!inRange(log.dateKey)) continue;
+    if (log.completedIds.includes('read-book')) booksRead += 1;
+    if (log.completedIds.includes('take-photo')) photographsTaken += 1;
+    if (log.completedIds.includes('solve-ctf')) ctfChallengesSolved += 1;
+    if (log.completedIds.includes('write-ctf')) ctfWriteupsWritten += 1;
+    // Count manual LinkedIn messages if logged; otherwise if checkbox is checked count 5
+    linkedinMessagesSent +=
+      log.linkedinMessages > 0
+        ? log.linkedinMessages
+        : log.completedIds.includes('linkedin-messages')
+          ? 5
+          : 0;
+
+    const activeCount = getActiveHabitsForDate(snapshot.customHabits, log.dateKey).length;
+    const status = getDayCompletionStatus(log, activeCount);
+    if (status === 'completed') dailyDaysCompleted += 1;
+    if (status === 'partial') dailyDaysPartial += 1;
+  }
+
+  let youtubeVideosPublished = 0;
+  let linkedinPostsPublished = 0;
+  let xPostsPublished = 0;
+  let githubCodingSessions = 0;
+  let sundayWeeksLogged = 0;
+
+  for (const sLog of Object.values(snapshot.sundayLogs)) {
+    if (!inRange(sLog.weekKey)) continue;
+    if (sLog.completedIds.length > 0) sundayWeeksLogged += 1;
+    if (sLog.completedIds.includes('yt-video')) youtubeVideosPublished += 1;
+    if (sLog.completedIds.includes('linkedin-post')) linkedinPostsPublished += 1;
+    if (sLog.completedIds.includes('x-post')) xPostsPublished += 1;
+    if (sLog.completedIds.includes('work-github') || sLog.completedIds.includes('push-code')) {
+      githubCodingSessions += 1;
+    }
+  }
+
+  const researchTopicsExplored = snapshot.topics.filter(
+    (t) => inRange(t.weekKey) && (t.status === 'learning' || t.status === 'completed' || t.isDeepDive),
+  ).length;
+
+  const yearNum = Number(refYear);
+  const monthlySeries = MONTH_NAMES.map((month, idx) => {
+    const keys = getMonthDateKeys(yearNum, idx);
+    let completed = 0;
+    let possible = 0;
+    for (const key of keys) {
+      const log = snapshot.dailyLogs[key];
+      const activeCount = getActiveHabitsForDate(snapshot.customHabits, key).length;
+      if (log) {
+        completed += log.completedIds.length;
+        possible += Math.max(activeCount, log.totalTasks);
+      } else {
+        possible += activeCount;
+      }
+    }
+    return {
+      month,
+      completed,
+      possible,
+      pct: calculatePercentage(completed, possible),
+    };
+  });
+
+  return {
+    booksRead,
+    photographsTaken,
+    ctfChallengesSolved,
+    ctfWriteupsWritten,
+    linkedinMessagesSent,
+    youtubeVideosPublished,
+    linkedinPostsPublished,
+    xPostsPublished,
+    researchTopicsExplored,
+    githubCodingSessions,
+    monthlySeries,
+    dailyDaysCompleted,
+    dailyDaysPartial,
+    sundayWeeksLogged,
+  };
+}
+
+export function generateId(prefix: string): string {
+  const rand = Math.random().toString(36).slice(2, 9);
+  return `${prefix}_${Date.now().toString(36)}_${rand}`;
+}
+
+export function buildExportBundle(snapshot: TrackerDatabaseSnapshot): ExportBundle {
+  return {
+    app: 'My Accountability Tracker 2027',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    data: snapshot,
+  };
+}
+
+export function validateImportBundle(rawText: string): TrackerDatabaseSnapshot | null {
+  try {
+    const parsed = JSON.parse(rawText) as Partial<ExportBundle>;
+    const data = parsed.data ?? (parsed as unknown as Partial<TrackerDatabaseSnapshot>);
+    if (!data || typeof data !== 'object') return null;
+
+    const todayKey = formatDateKey(new Date());
+    const defaults = createDefaultSettings(todayKey);
+    const settings: AppSettings = {
+      id: 'app_prefs',
+      theme: data.settings?.theme === 'light' ? 'light' : 'dark',
+      activeDateKey:
+        typeof data.settings?.activeDateKey === 'string' && isValidDateKey(data.settings.activeDateKey)
+          ? data.settings.activeDateKey
+          : todayKey,
+      reminders: {
+        daily: data.settings?.reminders?.daily ?? defaults.reminders.daily,
+        sunday: data.settings?.reminders?.sunday ?? defaults.reminders.sunday,
+        evening: data.settings?.reminders?.evening ?? defaults.reminders.evening,
+      },
+      lastReminderFired:
+        data.settings?.lastReminderFired && typeof data.settings.lastReminderFired === 'object'
+          ? data.settings.lastReminderFired
+          : {},
+    };
+
+    const customHabits: CustomHabit[] = Array.isArray(data.customHabits)
+      ? data.customHabits.filter(
+          (h): h is CustomHabit => Boolean(h && typeof h.id === 'string' && typeof h.label === 'string'),
+        )
+      : [];
+
+    const dailyLogs: Record<string, DailyLogRecord> = {};
+    if (data.dailyLogs && typeof data.dailyLogs === 'object') {
+      for (const [key, val] of Object.entries(data.dailyLogs)) {
+        if (!isValidDateKey(key) || !val || typeof val !== 'object') continue;
+        dailyLogs[key] = {
+          dateKey: key,
+          completedIds: Array.isArray(val.completedIds) ? val.completedIds.map(String) : [],
+          totalTasks: typeof val.totalTasks === 'number' ? val.totalTasks : CORE_DAILY_HABITS.length,
+          linkedinMessages: typeof val.linkedinMessages === 'number' ? val.linkedinMessages : 0,
+          notes: val.notes && typeof val.notes === 'object' ? val.notes : {},
+          updatedAt: typeof val.updatedAt === 'string' ? val.updatedAt : new Date().toISOString(),
+        };
+      }
+    }
+
+    const sundayLogs: Record<string, SundayLogRecord> = {};
+    if (data.sundayLogs && typeof data.sundayLogs === 'object') {
+      for (const [key, val] of Object.entries(data.sundayLogs)) {
+        if (!isValidDateKey(key) || !val || typeof val !== 'object') continue;
+        sundayLogs[key] = {
+          weekKey: key,
+          completedIds: Array.isArray(val.completedIds)
+            ? (val.completedIds.filter((id) => ALL_SUNDAY_TASK_IDS.includes(id as SundayTaskId)) as SundayTaskId[])
+            : [],
+          notes: {
+            content: String(val.notes?.content ?? ''),
+            research: String(val.notes?.research ?? ''),
+            development: String(val.notes?.development ?? ''),
+          },
+          deepDiveTopicId: String(val.deepDiveTopicId ?? ''),
+          updatedAt: typeof val.updatedAt === 'string' ? val.updatedAt : new Date().toISOString(),
+        };
+      }
+    }
+
+    const topics: TopicItem[] = Array.isArray(data.topics)
+      ? data.topics
+          .filter((t): t is TopicItem => Boolean(t && typeof t.id === 'string' && typeof t.title === 'string'))
+          .map((t) => ({
+            id: t.id,
+            title: t.title,
+            description: String(t.description ?? ''),
+            links: Array.isArray(t.links) ? t.links.filter((l) => typeof l === 'string') : [],
+            priority: t.priority === 'high' || t.priority === 'low' ? t.priority : 'medium',
+            status: t.status === 'learning' || t.status === 'completed' ? t.status : 'pending',
+            isDeepDive: Boolean(t.isDeepDive),
+            weekKey: isValidDateKey(t.weekKey) ? t.weekKey : getSundayForDateKey(todayKey),
+            createdAt: typeof t.createdAt === 'string' ? t.createdAt : new Date().toISOString(),
+            updatedAt: typeof t.updatedAt === 'string' ? t.updatedAt : new Date().toISOString(),
+          }))
+      : [];
+
+    const journals: Record<string, JournalEntry> = {};
+    if (data.journals && typeof data.journals === 'object') {
+      for (const [key, val] of Object.entries(data.journals)) {
+        if (!isValidDateKey(key) || !val || typeof val !== 'object') continue;
+        journals[key] = {
+          dateKey: key,
+          learned: String(val.learned ?? ''),
+          built: String(val.built ?? ''),
+          accomplished: String(val.accomplished ?? ''),
+          improve: String(val.improve ?? ''),
+          updatedAt: typeof val.updatedAt === 'string' ? val.updatedAt : new Date().toISOString(),
+        };
+      }
+    }
+
+    return { settings, customHabits, dailyLogs, sundayLogs, topics, journals };
+  } catch {
+    return null;
+  }
+}
+
+export function escapeCsvCell(value: string | number): string {
+  const str = String(value);
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function buildCsvExport(snapshot: TrackerDatabaseSnapshot): string {
+  const rows: string[] = [
+    [
+      'Record Type',
+      'Date',
+      'Completed',
+      'Total',
+      'Percentage',
+      'LinkedIn Messages',
+      'Tasks Completed',
+      'Notes / Journal',
+    ]
+      .map(escapeCsvCell)
+      .join(','),
+  ];
+
+  const sortedDaily = Object.values(snapshot.dailyLogs).sort((a, b) =>
+    a.dateKey.localeCompare(b.dateKey),
+  );
+  for (const log of sortedDaily) {
+    const pct = calculatePercentage(log.completedIds.length, log.totalTasks);
+    const notesText = Object.entries(log.notes)
+      .filter(([, v]) => v.trim())
+      .map(([k, v]) => `${k}: ${v.trim()}`)
+      .join(' | ');
+    rows.push(
+      [
+        'Daily',
+        log.dateKey,
+        log.completedIds.length,
+        log.totalTasks,
+        `${pct}%`,
+        log.linkedinMessages,
+        log.completedIds.join('; '),
+        notesText,
+      ]
+        .map(escapeCsvCell)
+        .join(','),
+    );
+  }
+
+  const sortedSunday = Object.values(snapshot.sundayLogs).sort((a, b) =>
+    a.weekKey.localeCompare(b.weekKey),
+  );
+  for (const sLog of sortedSunday) {
+    const pct = calculatePercentage(sLog.completedIds.length, ALL_SUNDAY_TASK_IDS.length);
+    const notesText = [
+      sLog.notes.content && `content: ${sLog.notes.content}`,
+      sLog.notes.research && `research: ${sLog.notes.research}`,
+      sLog.notes.development && `development: ${sLog.notes.development}`,
+    ]
+      .filter(Boolean)
+      .join(' | ');
+    rows.push(
+      [
+        'Sunday',
+        sLog.weekKey,
+        sLog.completedIds.length,
+        ALL_SUNDAY_TASK_IDS.length,
+        `${pct}%`,
+        '',
+        sLog.completedIds.join('; '),
+        notesText,
+      ]
+        .map(escapeCsvCell)
+        .join(','),
+    );
+  }
+
+  const sortedJournals = Object.values(snapshot.journals)
+    .filter(hasJournalContent)
+    .sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+  for (const j of sortedJournals) {
+    const body = [
+      j.learned && `Learned: ${j.learned}`,
+      j.built && `Built: ${j.built}`,
+      j.accomplished && `Accomplished: ${j.accomplished}`,
+      j.improve && `Improve: ${j.improve}`,
+    ]
+      .filter(Boolean)
+      .join(' | ');
+    rows.push(['Journal', j.dateKey, '', '', '', '', '', body].map(escapeCsvCell).join(','));
+  }
+
+  return rows.join('\n');
+}

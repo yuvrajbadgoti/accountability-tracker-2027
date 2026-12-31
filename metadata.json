@@ -1,0 +1,6 @@
+{
+  "name": "Cadence",
+  "description": "A calm daily routine and Sunday commitments tracker with progress notes, LinkedIn outreach counter, research topics queue, and history log.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
