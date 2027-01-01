@@ -122,6 +122,7 @@ export interface CustomSundayTask {
 
 export interface AccountCustomizations {
   tagline: string;
+  timeZone?: string;
   hiddenCoreHabitIds: string[];
   coreHabitOverrides: Record<string, TaskOverride>;
   hiddenSundayTaskIds: string[];

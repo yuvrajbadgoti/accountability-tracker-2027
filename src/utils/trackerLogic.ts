@@ -30,6 +30,140 @@ export function formatDateKey(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
+export function getDeviceTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+}
+
+export function isValidTimeZone(tz: string): boolean {
+  const trimmed = tz.trim();
+  if (!trimmed || trimmed.length > 64) return false;
+  try {
+    Intl.DateTimeFormat(undefined, { timeZone: trimmed });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function resolveTimeZone(override?: string): string {
+  if (override && isValidTimeZone(override)) return override.trim();
+  return getDeviceTimeZone();
+}
+
+export function formatDateKeyInTimeZone(date: Date, timeZone?: string): string {
+  const tz = resolveTimeZone(timeZone);
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(date);
+    const y = parts.find((p) => p.type === 'year')?.value;
+    const m = parts.find((p) => p.type === 'month')?.value;
+    const d = parts.find((p) => p.type === 'day')?.value;
+    if (y && m && d) return `${y}-${m}-${d}`;
+  } catch {
+    // Fallback to local clock formatting
+  }
+  return formatDateKey(date);
+}
+
+export function getTimePartsInTimeZone(
+  date: Date,
+  timeZone?: string,
+): { dateKey: string; hh: string; mm: string; isSunday: boolean } {
+  const tz = resolveTimeZone(timeZone);
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      weekday: 'short',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(date);
+    const y = parts.find((p) => p.type === 'year')?.value;
+    const m = parts.find((p) => p.type === 'month')?.value;
+    const d = parts.find((p) => p.type === 'day')?.value;
+    const rawHour = parts.find((p) => p.type === 'hour')?.value ?? '00';
+    const hh = rawHour === '24' ? '00' : rawHour.padStart(2, '0');
+    const mm = (parts.find((p) => p.type === 'minute')?.value ?? '00').padStart(2, '0');
+    const weekday = parts.find((p) => p.type === 'weekday')?.value ?? '';
+    if (y && m && d) {
+      return {
+        dateKey: `${y}-${m}-${d}`,
+        hh,
+        mm,
+        isSunday: weekday === 'Sun',
+      };
+    }
+  } catch {
+    // Fallback to device local Date getters
+  }
+  return {
+    dateKey: formatDateKey(date),
+    hh: String(date.getHours()).padStart(2, '0'),
+    mm: String(date.getMinutes()).padStart(2, '0'),
+    isSunday: date.getDay() === 0,
+  };
+}
+
+export function formatTimeZoneLabel(timeZone: string, date: Date = new Date()): string {
+  const safeTz = resolveTimeZone(timeZone);
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: safeTz,
+      timeZoneName: 'shortOffset',
+    }).formatToParts(date);
+    const offset = parts.find((p) => p.type === 'timeZoneName')?.value;
+    if (offset) return `${safeTz.replace(/_/g, ' ')} (${offset})`;
+  } catch {
+    // Ignore offset lookup failures
+  }
+  return safeTz.replace(/_/g, ' ');
+}
+
+const COMMON_TIME_ZONES: readonly string[] = [
+  'Asia/Kolkata',
+  'Asia/Dubai',
+  'Asia/Singapore',
+  'Asia/Tokyo',
+  'Asia/Shanghai',
+  'Europe/London',
+  'Europe/Berlin',
+  'Europe/Paris',
+  'America/New_York',
+  'America/Chicago',
+  'America/Denver',
+  'America/Los_Angeles',
+  'America/Sao_Paulo',
+  'Australia/Sydney',
+  'Pacific/Auckland',
+  'UTC',
+];
+
+export function getTimeZoneOptions(detectedTz: string = getDeviceTimeZone()): string[] {
+  const unique = new Set<string>([detectedTz, ...COMMON_TIME_ZONES]);
+  return Array.from(unique).filter((tz) => isValidTimeZone(tz));
+}
+
+export function resolveStartupDateKey(
+  storedDateKey: string | undefined,
+  realTodayKey: string,
+): string {
+  if (!storedDateKey || !isValidDateKey(storedDateKey)) return realTodayKey;
+  // Always advance stale past dates to the user's actual local today on load/resume
+  if (storedDateKey < realTodayKey) return realTodayKey;
+  return storedDateKey;
+}
+
 export function parseDateKey(dateKey: string): Date {
   const [y, m, d] = dateKey.split('-').map(Number);
   return new Date(y, m - 1, d, 12, 0, 0, 0);
@@ -140,6 +274,7 @@ export function getMonthDateKeys(year: number, monthIndex: number): string[] {
 export function createDefaultCustomizations(): AccountCustomizations {
   return {
     tagline: '',
+    timeZone: '',
     hiddenCoreHabitIds: [],
     coreHabitOverrides: {},
     hiddenSundayTaskIds: [],
@@ -863,6 +998,10 @@ export function sanitizeCustomizations(raw?: Partial<AccountCustomizations> | nu
 
   return {
     tagline: typeof raw.tagline === 'string' ? raw.tagline.trim().slice(0, 140) : '',
+    timeZone:
+      typeof raw.timeZone === 'string' && isValidTimeZone(raw.timeZone)
+        ? raw.timeZone.trim()
+        : '',
     hiddenCoreHabitIds: Array.isArray(raw.hiddenCoreHabitIds)
       ? Array.from(new Set(raw.hiddenCoreHabitIds.map((id) => String(id).slice(0, 64)))).slice(0, 20)
       : [],

@@ -3,7 +3,9 @@ import {
   Bell,
   Database,
   Download,
+  Globe,
   Moon,
+  RefreshCw,
   Sun,
   Trash2,
   Upload,
@@ -18,8 +20,11 @@ import type {
 import {
   buildCsvExport,
   buildExportBundle,
-  formatDateKey,
+  formatFullDate,
+  formatTimeZoneLabel,
   getAccountInitials,
+  getDeviceTimeZone,
+  getTimeZoneOptions,
   validateImportBundle,
 } from '../utils/trackerLogic';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -30,8 +35,13 @@ interface SettingsViewProps {
   storageAvailable: boolean;
   activeAccount: TrackerAccount;
   accountCount: number;
+  todayKey: string;
+  activeDateKey: string;
+  effectiveTimeZone: string;
   onOpenAccounts: () => void;
   onSaveTagline: (tagline: string) => void;
+  onSaveTimeZone: (timeZone: string) => void;
+  onSyncToToday: () => void;
   onToggleTheme: (mode: ThemeMode) => void;
   onUpdateReminders: (reminders: RemindersState) => void;
   onNotify: (title: string, message: string) => void;
@@ -86,8 +96,13 @@ export function SettingsView({
   storageAvailable,
   activeAccount,
   accountCount,
+  todayKey,
+  activeDateKey,
+  effectiveTimeZone,
   onOpenAccounts,
   onSaveTagline,
+  onSaveTimeZone,
+  onSyncToToday,
   onToggleTheme,
   onUpdateReminders,
   onNotify,
@@ -157,22 +172,20 @@ export function SettingsView({
   };
 
   const handleExportJson = () => {
-    const today = formatDateKey(new Date());
     const bundle = buildExportBundle(snapshot);
     triggerFileDownload(
       JSON.stringify(bundle, null, 2),
-      `accountability-tracker-2027-${today}.json`,
+      `accountability-tracker-2027-${todayKey}.json`,
       'application/json',
     );
     onNotify('JSON exported', 'Backup file downloaded with all local records.');
   };
 
   const handleExportCsv = () => {
-    const today = formatDateKey(new Date());
     const csv = buildCsvExport(snapshot);
     triggerFileDownload(
       csv,
-      `accountability-tracker-2027-${today}.csv`,
+      `accountability-tracker-2027-${todayKey}.csv`,
       'text/csv;charset=utf-8',
     );
     onNotify('CSV exported', 'Spreadsheet export downloaded.');
@@ -299,6 +312,60 @@ export function SettingsView({
             )}
           </div>
         </form>
+      </section>
+
+      {/* Date & Timezone */}
+      <section className="bg-white dark:bg-[#141715] border border-[#e0e3de] dark:border-[#242926] rounded-xl p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Globe className="w-4 h-4 text-[#256348] dark:text-[#4eb37e]" aria-hidden="true" />
+              <h2 className="text-base font-semibold">Date &amp; timezone</h2>
+            </div>
+            <p className="text-xs text-[#616763] dark:text-[#969d98]">
+              Today is{' '}
+              <span className="font-medium text-[#151716] dark:text-[#eceeea]">
+                {formatFullDate(todayKey)}
+              </span>{' '}
+              ({formatTimeZoneLabel(effectiveTimeZone)}). Dates update automatically at midnight and
+              whenever you reopen the app.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={onSyncToToday}
+            disabled={activeDateKey === todayKey}
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg text-xs font-medium border border-[#d6dad4] dark:border-[#2c332f] bg-white dark:bg-[#171a18] hover:bg-[#f0f2ef] dark:hover:bg-[#212623] whitespace-nowrap self-start shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          >
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{activeDateKey === todayKey ? 'Synced to today' : 'Sync to today'}</span>
+          </button>
+        </div>
+
+        <div className="space-y-1.5 max-w-md">
+          <label
+            htmlFor="account-timezone-select"
+            className="block text-xs font-medium text-[#545a56] dark:text-[#a2a8a4]"
+          >
+            Location timezone
+          </label>
+          <select
+            id="account-timezone-select"
+            value={settings.customizations?.timeZone ?? ''}
+            onChange={(e) => onSaveTimeZone(e.target.value)}
+            className="w-full min-h-[38px] px-3 rounded-lg text-sm bg-[#f4f5f4] dark:bg-[#0e100f] border border-[#d6dad4] dark:border-[#2c332f] text-[#151716] dark:text-[#eceeea]"
+          >
+            <option value="">
+              Automatic (device location — {formatTimeZoneLabel(getDeviceTimeZone())})
+            </option>
+            {getTimeZoneOptions().map((tz) => (
+              <option key={tz} value={tz}>
+                {formatTimeZoneLabel(tz)}
+              </option>
+            ))}
+          </select>
+        </div>
       </section>
 
       {/* Appearance */}

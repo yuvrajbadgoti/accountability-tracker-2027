@@ -10,6 +10,7 @@ import {
   createDefaultSettings,
   createEmptyDailyLog,
   createEmptySundayLog,
+  formatDateKeyInTimeZone,
   getAccountInitials,
   getActiveHabitsForDate,
   getActiveSundayCategories,
@@ -18,6 +19,9 @@ import {
   getDayCompletionStatus,
   getMonthGridCells,
   getSundayForDateKey,
+  getTimePartsInTimeZone,
+  isValidTimeZone,
+  resolveStartupDateKey,
   sanitizeCustomizations,
   sanitizeGrowthEntry,
   sanitizeRemindersForCloud,
@@ -328,4 +332,35 @@ test('growth playbook sanitizes entries, counts by year and leaders, and roundtr
   assert.match(csv, /Growth:weekly-win,2027-01-08/);
   assert.match(csv, /Growth:mentor-coffee,2027-01/);
   assert.match(csv, /Growth:pulse-leader,2026-12-31/);
+});
+
+test('timezone-aware date formatting and startup stale date rollover work accurately', () => {
+  // 2026-12-31T20:00:00Z is already 2027-01-01 01:30 in Asia/Kolkata, still 2026-12-31 12:00 in America/Los_Angeles
+  const instant = new Date('2026-12-31T20:00:00.000Z');
+  assert.equal(formatDateKeyInTimeZone(instant, 'UTC'), '2026-12-31');
+  assert.equal(formatDateKeyInTimeZone(instant, 'Asia/Kolkata'), '2027-01-01');
+  assert.equal(formatDateKeyInTimeZone(instant, 'America/Los_Angeles'), '2026-12-31');
+
+  const istParts = getTimePartsInTimeZone(instant, 'Asia/Kolkata');
+  assert.equal(istParts.dateKey, '2027-01-01');
+  assert.equal(istParts.hh, '01');
+  assert.equal(istParts.mm, '30');
+  assert.equal(istParts.isSunday, false);
+
+  // Sunday check: 2027-01-03T01:00:00Z is Sunday in Asia/Kolkata, Saturday in America/Los_Angeles
+  const sunInstant = new Date('2027-01-03T01:00:00.000Z');
+  assert.equal(getTimePartsInTimeZone(sunInstant, 'Asia/Kolkata').isSunday, true);
+  assert.equal(getTimePartsInTimeZone(sunInstant, 'America/Los_Angeles').isSunday, false);
+
+  // Stale stored dates always advance to real today
+  assert.equal(resolveStartupDateKey('2026-12-31', '2027-01-01'), '2027-01-01');
+  assert.equal(resolveStartupDateKey(undefined, '2027-01-01'), '2027-01-01');
+  assert.equal(resolveStartupDateKey('bad-date', '2027-01-01'), '2027-01-01');
+  // Explicit "Reset for tomorrow" ahead of today stays preserved
+  assert.equal(resolveStartupDateKey('2027-01-02', '2027-01-01'), '2027-01-02');
+
+  assert.equal(isValidTimeZone('Asia/Kolkata'), true);
+  assert.equal(isValidTimeZone('Mars/Olympus_Mons'), false);
+  assert.equal(sanitizeCustomizations({ timeZone: 'Invalid/Zone' }).timeZone, '');
+  assert.equal(sanitizeCustomizations({ timeZone: 'Asia/Kolkata' }).timeZone, 'Asia/Kolkata');
 });

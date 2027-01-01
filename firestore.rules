@@ -73,6 +73,7 @@ service cloud.firestore {
       return c is map
         && c.size() <= 10
         && (!('tagline' in c) || isValidStringLen(c.tagline, 0, 140))
+        && (!('timeZone' in c) || isValidStringLen(c.timeZone, 0, 64))
         && (!('hiddenCoreHabitIds' in c) || (c.hiddenCoreHabitIds is list && c.hiddenCoreHabitIds.size() <= 20))
         && (!('coreHabitOverrides' in c) || (c.coreHabitOverrides is map && c.coreHabitOverrides.size() <= 20))
         && (!('hiddenSundayTaskIds' in c) || (c.hiddenSundayTaskIds is list && c.hiddenSundayTaskIds.size() <= 30))

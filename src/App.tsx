@@ -78,12 +78,16 @@ import {
   createDefaultSettings,
   createEmptyDailyLog,
   createEmptySundayLog,
-  formatDateKey,
+  formatDateKeyInTimeZone,
   formatShortDate,
+  formatTimeZoneLabel,
   generateId,
   getActiveHabitsForDate,
   getAllActiveSundayTaskIds,
   getSundayForDateKey,
+  getTimePartsInTimeZone,
+  resolveStartupDateKey,
+  resolveTimeZone,
   sanitizeCustomizations,
   toggleDailyCheckbox,
   toggleSundayCheckbox,
@@ -132,7 +136,7 @@ function userToCloudAccount(user: FirebaseUser): TrackerAccount {
 }
 
 export default function App() {
-  const todayKey = useMemo(() => formatDateKey(new Date()), []);
+  const [todayKey, setTodayKey] = useState<string>(() => formatDateKeyInTimeZone(new Date()));
   const currentSundayKey = useMemo(() => getSundayForDateKey(todayKey), [todayKey]);
 
   const [localAccounts, setLocalAccounts] = useState<TrackerAccount[]>(() => [
@@ -194,15 +198,29 @@ export default function App() {
   );
 
   const applyLoadedSnapshot = useCallback(
-    (data: TrackerDatabaseSnapshot) => {
-      setSnapshot(data);
-      const startDate = data.settings.activeDateKey || todayKey;
+    (data: TrackerDatabaseSnapshot, accountIdToPersist?: string) => {
+      const tz = resolveTimeZone(data.settings.customizations?.timeZone);
+      const realToday = formatDateKeyInTimeZone(new Date(), tz);
+      const startDate = resolveStartupDateKey(data.settings.activeDateKey, realToday);
+      const nextSettings: AppSettings =
+        startDate !== data.settings.activeDateKey
+          ? { ...data.settings, activeDateKey: startDate }
+          : data.settings;
+      const normalized: TrackerDatabaseSnapshot =
+        nextSettings !== data.settings ? { ...data, settings: nextSettings } : data;
+
+      setTodayKey(realToday);
+      setSnapshot(normalized);
       setCalendarMonthKey(`${startDate.slice(0, 7)}-01`);
       setCalendarSelectedDateKey(startDate);
       setSelectedWeekKey(getSundayForDateKey(startDate));
       setJournalDateKey(startDate);
+
+      if (accountIdToPersist && startDate !== data.settings.activeDateKey) {
+        saveSettings(accountIdToPersist, nextSettings).catch(() => {});
+      }
     },
-    [todayKey],
+    [],
   );
 
   // Initial boot: test Firestore connection + load local accounts & active account snapshot
@@ -226,7 +244,7 @@ export default function App() {
 
         const data = await loadTrackerSnapshot(resolvedId);
         if (!active) return;
-        applyLoadedSnapshot(data);
+        applyLoadedSnapshot(data, resolvedId);
         setStorageAvailable(true);
         setLoaded(true);
       } catch {
@@ -306,20 +324,69 @@ export default function App() {
     [reportCloudError],
   );
 
-  // Reminder scheduler checking every 30s
+  // Reminder scheduler checking every 30s in the active/local timezone
   const settingsRef = useRef(snapshot.settings);
   settingsRef.current = snapshot.settings;
+  const todayKeyRef = useRef(todayKey);
+  todayKeyRef.current = todayKey;
+
+  const effectiveTimeZone = useMemo(
+    () => resolveTimeZone(snapshot.settings.customizations?.timeZone),
+    [snapshot.settings.customizations?.timeZone],
+  );
+
+  // Automatically update today's date at local midnight, on tab resume, or on timezone change
+  useEffect(() => {
+    if (!loaded) return;
+
+    const syncLocalDate = () => {
+      const realToday = formatDateKeyInTimeZone(new Date(), effectiveTimeZone);
+      const previousToday = todayKeyRef.current;
+      const curSettings = settingsRef.current;
+      const curActive = curSettings.activeDateKey;
+
+      if (realToday !== previousToday) {
+        setTodayKey(realToday);
+      }
+
+      if (!curActive || (realToday !== previousToday && (curActive < realToday || curActive === previousToday))) {
+        persistSettings({ ...curSettings, activeDateKey: realToday });
+        setCalendarMonthKey((prev) =>
+          prev === `${previousToday.slice(0, 7)}-01` || prev < `${realToday.slice(0, 7)}-01`
+            ? `${realToday.slice(0, 7)}-01`
+            : prev,
+        );
+        setCalendarSelectedDateKey((prev) => (prev === previousToday || prev < realToday ? realToday : prev));
+        setJournalDateKey((prev) => (prev === previousToday || prev < realToday ? realToday : prev));
+        setSelectedWeekKey((prev) =>
+          prev === getSundayForDateKey(previousToday) ? getSundayForDateKey(realToday) : prev,
+        );
+      }
+    };
+
+    syncLocalDate();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') syncLocalDate();
+    };
+    window.addEventListener('focus', syncLocalDate);
+    document.addEventListener('visibilitychange', onVisibility);
+    const timer = window.setInterval(syncLocalDate, 30_000);
+    return () => {
+      window.removeEventListener('focus', syncLocalDate);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.clearInterval(timer);
+    };
+  }, [loaded, effectiveTimeZone, persistSettings]);
 
   useEffect(() => {
     if (!loaded) return;
 
     const checkReminders = () => {
-      const now = new Date();
-      const nowDateKey = formatDateKey(now);
-      const hh = String(now.getHours()).padStart(2, '0');
-      const mm = String(now.getMinutes()).padStart(2, '0');
+      const { dateKey: nowDateKey, hh, mm, isSunday } = getTimePartsInTimeZone(
+        new Date(),
+        effectiveTimeZone,
+      );
       const currentTime = `${hh}:${mm}`;
-      const isSunday = now.getDay() === 0;
 
       const curSettings = settingsRef.current;
       const checks: { key: keyof RemindersState; title: string; allow: boolean }[] = [
@@ -350,7 +417,7 @@ export default function App() {
     checkReminders();
     const timer = window.setInterval(checkReminders, 30_000);
     return () => window.clearInterval(timer);
-  }, [loaded, dispatchNotification, persistSettings]);
+  }, [loaded, effectiveTimeZone, dispatchNotification, persistSettings]);
 
   const handleSwitchAccount = useCallback(
     async (target: TrackerAccount) => {
@@ -375,7 +442,7 @@ export default function App() {
         const data = await loadTrackerSnapshot(target.id);
         setActiveAccountIdState(target.id);
         await setActiveAccountId(target.id).catch(() => {});
-        applyLoadedSnapshot(data);
+        applyLoadedSnapshot(data, target.id);
         showToast('Account switched', `Now recording for ${target.name}.`);
       } catch {
         setStorageAvailable(false);
@@ -536,6 +603,38 @@ export default function App() {
   const handleSaveTagline = (tagline: string) => {
     updateCustomizations((curr) => ({ ...curr, tagline }));
     showToast('Goal saved', `Updated personal goal for ${activeAccount.name}.`);
+  };
+
+  const handleSaveTimeZone = (rawTz: string) => {
+    const nextTz = rawTz.trim();
+    const resolved = resolveTimeZone(nextTz);
+    const newToday = formatDateKeyInTimeZone(new Date(), resolved);
+    const nextCustom = sanitizeCustomizations({ ...customizations, timeZone: nextTz });
+    setTodayKey(newToday);
+    persistSettings({
+      ...snapshot.settings,
+      activeDateKey: newToday,
+      customizations: nextCustom,
+    });
+    setCalendarMonthKey(`${newToday.slice(0, 7)}-01`);
+    setCalendarSelectedDateKey(newToday);
+    setSelectedWeekKey(getSundayForDateKey(newToday));
+    setJournalDateKey(newToday);
+    showToast(
+      'Timezone updated',
+      `Now using ${formatTimeZoneLabel(resolved)} · ${formatShortDate(newToday)}.`,
+    );
+  };
+
+  const handleSyncToToday = () => {
+    const realToday = formatDateKeyInTimeZone(new Date(), effectiveTimeZone);
+    setTodayKey(realToday);
+    persistSettings({ ...snapshot.settings, activeDateKey: realToday });
+    setCalendarMonthKey(`${realToday.slice(0, 7)}-01`);
+    setCalendarSelectedDateKey(realToday);
+    setSelectedWeekKey(getSundayForDateKey(realToday));
+    setJournalDateKey(realToday);
+    showToast('Synced to today', `Updated to ${formatShortDate(realToday)}.`);
   };
 
   const handleSetTheme = (theme: ThemeMode) => {
@@ -1233,8 +1332,13 @@ export default function App() {
           storageAvailable={storageAvailable}
           activeAccount={activeAccount}
           accountCount={localAccounts.length + (cloudAccount ? 1 : 0)}
+          todayKey={todayKey}
+          activeDateKey={activeDateKey}
+          effectiveTimeZone={effectiveTimeZone}
           onOpenAccounts={() => setAccountsModalOpen(true)}
           onSaveTagline={handleSaveTagline}
+          onSaveTimeZone={handleSaveTimeZone}
+          onSyncToToday={handleSyncToToday}
           onToggleTheme={handleSetTheme}
           onUpdateReminders={handleUpdateReminders}
           onNotify={dispatchNotification}
